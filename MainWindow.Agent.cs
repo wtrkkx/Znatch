@@ -404,7 +404,7 @@ public partial class MainWindow
 
     void ToggleAgent()
     {
-        if (!S.AiEnabled) { ShowToast("", "Asystent jest wyłączony (Ustawienia → Asystent AI)", shake: true); return; }
+        if (!S.AiEnabled) { OpenSettings("ai"); return; } // off: open the place to switch it on
         AgentHost.Toggle(this);
     }
 

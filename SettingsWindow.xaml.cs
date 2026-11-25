@@ -59,6 +59,7 @@ public partial class SettingsWindow : Window
 
         if (page == "panels") TabPanels.IsChecked = true;
         else if (page == "privacy") TabPrivacy.IsChecked = true;
+        else if (page == "ai") TabAi.IsChecked = true;
     }
 
     // the popup covers the browser window exactly, wherever and however big it is
@@ -188,8 +189,8 @@ public partial class SettingsWindow : Window
     void OnTab(object sender, RoutedEventArgs e)
     {
         if (Pages == null) return; // during InitializeComponent
-        var pages = new FrameworkElement[] { PageLook, PageSearch, PagePanels, PageCustom, PagePrivacy, PageKeys };
-        var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabKeys };
+        var pages = new FrameworkElement[] { PageLook, PageSearch, PagePanels, PageCustom, PagePrivacy, PageAi, PageKeys };
+        var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabAi, TabKeys };
         int i = Array.IndexOf(tabs, sender);
         if (i < 0) return;
         for (int k = 0; k < pages.Length; k++)
@@ -209,7 +210,7 @@ public partial class SettingsWindow : Window
 
     void MoveIndicator(bool animate)
     {
-        var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabKeys };
+        var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabAi, TabKeys };
         var tab = tabs[_page];
         Tabs.UpdateLayout(); // the chosen tab just turned SemiBold and got wider
         if (tab.ActualWidth < 1) { Dispatcher.InvokeAsync(() => MoveIndicator(false), System.Windows.Threading.DispatcherPriority.Loaded); return; }

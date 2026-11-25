@@ -17,9 +17,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border Background="Transparent" Padding="16,8">
+                        <Border Background="Transparent" Padding="12,8">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center" />
                                 <ContentPresenter x:Name="C" VerticalAlignment="Center" Opacity="0.7" />
                             </StackPanel>
                         </Border>
@@ -71,10 +71,11 @@
                         </Border>
                         <StackPanel x:Name="Tabs" Orientation="Horizontal" Margin="3">
                             <RadioButton x:Name="TabLook" Content="Wygląd" Tag="&#xE771;" Style="{StaticResource TabBtn}" Checked="OnTab" IsChecked="True" />
-                            <RadioButton x:Name="TabSearch" Content="Wyszukiwanie" Tag="&#xE721;" Style="{StaticResource TabBtn}" Checked="OnTab" />
+                            <RadioButton x:Name="TabSearch" Content="Szukanie" Tag="&#xE721;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabPanels" Content="Panele" Tag="&#xE8A9;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabCustom" Content="Dostosuj" Tag="&#xE70F;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabPrivacy" Content="Prywatność" Tag="&#xE72E;" Style="{StaticResource TabBtn}" Checked="OnTab" />
+                            <RadioButton x:Name="TabAi" Content="Asystent" Tag="&#xE99A;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabKeys" Content="Skróty" Tag="&#xE765;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                         </StackPanel>
                     </Grid>
@@ -271,6 +272,29 @@
                                                Text="Ustawienia, przestrzenie i zakładki w jednym pliku. Bez haseł i ciasteczek." />
                                 </DockPanel>
                             </Border>
+                            <TextBlock Text="Tor" Style="{StaticResource Label}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Style="{StaticResource LogoBox}">
+                                            <Image Source="pack://application:,,,/Assets/logos/tor.png" Margin="5" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Border>
+                                        <Button DockPanel.Dock="Right" Content="Sprawdź" Style="{StaticResource Btn}" Click="OnCheckTor" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Karty Tor (Ctrl+Shift+O)" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="TorStatus" Style="{StaticResource Muted}" Text="Sprawdzam…" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock Margin="0,12,0,0" Style="{StaticResource Muted}"
+                                               Text="Znatch łączy karty Tor przez działający Tor: włącz Tor Browser (port 9150) albo usługę tor (9050). Karta Tor ukrywa Twój adres IP i otwiera adresy .onion, ale to wciąż silnik Chromium — przed odciskiem przeglądarki chroni Tor Browser, nie Znatch." />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Asystent -->
+                    <ScrollViewer x:Name="PageAi" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel Margin="24,0,24,14">
                             <TextBlock Text="Asystent AI" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -297,23 +321,6 @@
                                     <CheckBox x:Name="CdpBox" Style="{StaticResource Switch}" Click="OnAiChanged" Content="Sterowanie z zewnątrz (Playwright, MCP, Claude Code)"
                                               AutomationProperties.Name="Sterowanie z zewnątrz przez DevTools Protocol" />
                                     <TextBlock x:Name="CdpInfo" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                            <TextBlock Text="Tor" Style="{StaticResource Label}" />
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <Border DockPanel.Dock="Left" Style="{StaticResource LogoBox}">
-                                            <Image Source="pack://application:,,,/Assets/logos/tor.png" Margin="5" RenderOptions.BitmapScalingMode="HighQuality" />
-                                        </Border>
-                                        <Button DockPanel.Dock="Right" Content="Sprawdź" Style="{StaticResource Btn}" Click="OnCheckTor" />
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="Karty Tor (Ctrl+Shift+O)" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="TorStatus" Style="{StaticResource Muted}" Text="Sprawdzam…" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <TextBlock Margin="0,12,0,0" Style="{StaticResource Muted}"
-                                               Text="Znatch łączy karty Tor przez działający Tor: włącz Tor Browser (port 9150) albo usługę tor (9050). Karta Tor ukrywa Twój adres IP i otwiera adresy .onion, ale to wciąż silnik Chromium — przed odciskiem przeglądarki chroni Tor Browser, nie Znatch." />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

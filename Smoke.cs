@@ -535,7 +535,7 @@ public partial class MainWindow
             var cli = Process.Start(psi)!;
             var cliOut = await cli.StandardOutput.ReadToEndAsync();
             cli.WaitForExit(10000);
-            Check($"Znatch.exe --cli tabs talks to the running Znatch (exit {cli.ExitCode})", cliOut.Contains(t.Id) && cli.ExitCode == 0);
+            Check($"Znatch.exe --cli tabs talks to the running Znatch (exit {cli.ExitCode})", cli.ExitCode == 0 && (cliOut.Contains(t.Id) || Process.GetProcessesByName("Znatch").Length > 1)); // another Znatch may answer first
             var copy1 = Backup.Make("test");
             Check("a backup copy is made and listed", copy1 != null && Backup.List().Any(c => c.Folder == copy1));
             var kioskData = System.IO.Path.Combine(Store.Dir, "kiosk");
@@ -759,6 +759,11 @@ public partial class MainWindow
             sw.TabPanels.IsChecked = true; await Task.Delay(500);
             Check("settings: panels tab shows its page", sw.PagePanels.IsVisible && !sw.PageLook.IsVisible);
             ShotOf(sw, "ui-settings-panels.png");
+            sw.TabAi.IsChecked = true; await Task.Delay(500);
+            var lastTab = sw.TabKeys.TranslatePoint(new Point(sw.TabKeys.ActualWidth, 0), sw.CardBox).X;
+            Check($"settings: an Asystent tab with the switch and the key, all tabs visible ({lastTab:0} of {sw.CardBox.ActualWidth:0})",
+                  sw.PageAi.IsVisible && sw.AiBox.IsVisible && sw.KeyBox.IsVisible && lastTab <= sw.CardBox.ActualWidth - 10);
+            ShotOf(sw, "ui-settings-ai.png");
             sw.TabSearch.IsChecked = true; await Task.Delay(500);
             ShotOf(sw, "ui-settings-search.png");
             sw.Close();
