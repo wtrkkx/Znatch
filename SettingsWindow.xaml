@@ -75,7 +75,7 @@
                             <RadioButton x:Name="TabPanels" Content="Panele" Tag="&#xE8A9;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabCustom" Content="Dostosuj" Tag="&#xE70F;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabPrivacy" Content="Prywatność" Tag="&#xE72E;" Style="{StaticResource TabBtn}" Checked="OnTab" />
-                            <RadioButton x:Name="TabAi" Content="Asystent" Tag="&#xE99A;" Style="{StaticResource TabBtn}" Checked="OnTab" />
+                            <RadioButton x:Name="TabAi" Content="ZntchAI" Tag="&#xE99A;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabKeys" Content="Skróty" Tag="&#xE765;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                         </StackPanel>
                     </Grid>
@@ -295,13 +295,13 @@
                     <!-- Asystent -->
                     <ScrollViewer x:Name="PageAi" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                         <StackPanel Margin="24,0,24,14">
-                            <TextBlock Text="Asystent AI" Style="{StaticResource Label}" />
+                            <TextBlock Text="ZntchAI" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <CheckBox x:Name="AiBox" Style="{StaticResource Switch}" Click="OnAiChanged" Content="Włącz asystenta"
                                               AutomationProperties.Name="Włącz asystenta" />
                                     <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
-                                               Text="Claude na Twoim kluczu z Claude Console. Wyłączony: jego kod w ogóle się nie wczytuje. Zanim coś kupi, wyśle albo usunie, zawsze pyta. Nie widzi haseł ani ciasteczek." />
+                                               Text="ZntchAI: Claude na Twoim kluczu z Claude Console. Wyłączony: jego kod w ogóle się nie wczytuje. Zanim coś kupi, wyśle albo usunie, zawsze pyta. Nie widzi haseł ani ciasteczek." />
                                     <DockPanel Margin="0,10,0,0">
                                         <TextBlock Text="Imię" Width="110" VerticalAlignment="Center" />
                                         <TextBox x:Name="AgentNameBox" LostFocus="OnAiChanged" MaxLength="30" />
@@ -323,6 +323,13 @@
                                     <TextBlock x:Name="CdpInfo" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
+                            <!-- model, permissions, agents: built in code (Ai/ZntchConfig.cs) -->
+                            <TextBlock Text="Model" Style="{StaticResource Label}" />
+                            <ContentControl x:Name="AiModel" Focusable="False" />
+                            <TextBlock Text="Uprawnienia" Style="{StaticResource Label}" />
+                            <ContentControl x:Name="AiPermissions" Focusable="False" />
+                            <TextBlock Text="Agenci" Style="{StaticResource Label}" />
+                            <ContentControl x:Name="AiAgents" Focusable="False" />
                         </StackPanel>
                     </ScrollViewer>
 

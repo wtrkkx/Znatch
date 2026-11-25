@@ -440,6 +440,9 @@ public partial class MainWindow
             // ---------- phase 3: the assistant's tools (no API calls) and its safety rules ----------
             Check("assistant off: the Claude SDK isn't loaded", !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
             Check("assistant off: no button", !AgentBtn.IsVisible);
+            S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(500);
+            Check("assistant on, orb shown: still no Claude SDK until the first message", Znatch.Agents.ZntchOrb.Current != null && !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
+            S.AiEnabled = false; UpdateAgentButton(); await Task.Delay(300);
             var asked = new List<string>();
             var run = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = q => { asked.Add(q); return Task.FromResult(false); } };
             foreach (var h in AgentHosts()) run.AllowedHosts.Add(h);
@@ -541,16 +544,88 @@ public partial class MainWindow
             var kioskData = System.IO.Path.Combine(Store.Dir, "kiosk");
             var kpsi = new ProcessStartInfo(Environment.ProcessPath!, "--kiosk https://example.com/") { UseShellExecute = false };
             kpsi.Environment["ZNATCH_DATA"] = kioskData;
+            kpsi.Environment["ZNATCH_SCREEN"] = "2"; // full screen, but on the other monitor
             System.IO.Directory.CreateDirectory(kioskData);
             System.IO.File.WriteAllText(System.IO.Path.Combine(kioskData, "settings.json"), "{\"Onboarded\":true}");
             var kiosk = Process.Start(kpsi)!;
             await Task.Delay(9000);
             kiosk.Refresh();
             GetWindowRect(kiosk.MainWindowHandle, out var kr);
-            var scr = (Width: SmokeMetrics(0), Height: SmokeMetrics(1)); // primary screen, physical pixels
+            var scr = MonitorSize(kiosk.MainWindowHandle); // the monitor it's on, physical pixels
             Check($"kiosk: one page, full screen ({kr.Right - kr.Left}x{kr.Bottom - kr.Top} on {scr.Width}x{scr.Height})",
                   kiosk.MainWindowHandle != IntPtr.Zero && kr.Right - kr.Left >= scr.Width && kr.Bottom - kr.Top >= scr.Height);
             try { kiosk.Kill(); } catch (InvalidOperationException) { }
+
+            // ---------- 0.9.2: ZntchAI's own hidden tab, permissions, chat, orb, configurator, sidebar ----------
+            Check("tests run on the other monitor", !OnTestScreen || OtherMonitor() == null || MonitorSize(new System.Windows.Interop.WindowInteropHelper(this).Handle) != (SmokeMetrics(0), SmokeMetrics(1)));
+            Activate(t); await Task.Delay(300);
+            var mine = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(true), OwnTab = true };
+            foreach (var h in AgentHosts()) mine.AllowedHosts.Add(h);
+            var userTab = _active;
+            var research = await mine.Execute("open_tab", J("{\"url\":\"https://example.com/?research\"}"));
+            var zHome = mine.HomeTab;
+            Check($"research opens in ZntchAI's own hidden tab, yours stays ({research.Text})",
+                  _active == userTab && zHome is { Hidden: true } && !Ordered().Contains(zHome) && !TabsList.Items.Contains(zHome) && zHome.Url.Contains("research"));
+            var homeRead = await mine.Execute("read_page", J("{}"));
+            Check("read_page reads ZntchAI's own tab by default", homeRead.Text.Contains("Example Domain") && _active == userTab);
+            var homeList = await mine.Execute("list_tabs", J("{}"));
+            Check("list_tabs shows its own tab apart", homeList.Text.Contains("[Twoja karta]") && homeList.Text.Contains(zHome!.Id));
+            SaveSession();
+            Check("its hidden tab is never saved in the session", Store.Load<Session?>("session.json", null)?.Tabs.All(x => !x.Url.Contains("research")) == true);
+            Unmark(mine);
+            ShowAgentTab(zHome);
+            await Task.Delay(300);
+            Check("'Otwórz jako kartę' makes it one of your tabs", !zHome.Hidden && _active == zHome && Ordered().Contains(zHome));
+            Close(zHome); Activate(t); await Task.Delay(400);
+
+            Znatch.Agents.Permissions.Set("list_tabs", Znatch.Agents.Permissions.Deny);
+            var denied2 = await mine.Execute("list_tabs", J("{}"));
+            Znatch.Agents.Permissions.Set("list_tabs", Znatch.Agents.Permissions.AskEach);
+            var noRun = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), AskTool = (_, _) => Task.FromResult(false) };
+            var askedNo = await noRun.Execute("list_tabs", J("{}"));
+            var yesRun = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), AskTool = (_, _) => Task.FromResult(true) };
+            var askedYes = await yesRun.Execute("list_tabs", J("{}"));
+            Znatch.Agents.Permissions.Set("list_tabs", Znatch.Agents.Permissions.Allow);
+            Check("permissions: Nie switches a tool off, Pytaj asks before each use", denied2.Error && askedNo.Error && !askedYes.Error && !S.ToolPermissions.ContainsKey("list_tabs"));
+
+            var doc = Znatch.Agents.ChatRender.Document("**Wynik**\n- [xd](https://discord.com)\n- https://github.com/anthropics/claude-plugins-official\n1. jeden", false, out var urls);
+            var links = doc.Blocks.SelectMany(Inlines).OfType<System.Windows.Documents.Hyperlink>().ToList();
+            Check($"chat links show their name, not the address ({string.Join(" | ", links.Select(LinkText))})",
+                  links.Count == 2 && LinkText(links[0]) == "xd" && LinkText(links[1]).StartsWith("github.com/anthropics") && urls.Count == 2);
+            var ogCard = await Znatch.Agents.LinkPreview.Get("https://example.com/");
+            Check($"a link gets a Discord-style card ({ogCard?.Title})", ogCard?.Title == "Example Domain");
+
+            var own = new Znatch.Agents.AgentDef("tester-cen", "Sprawdza ceny", "claude-sonnet-5-5", ["open_tab", "read_page"], 9, 150_000, "Jesteś testerem cen.");
+            Znatch.Agents.AgentDefs.Save(own);
+            var ownBack = Znatch.Agents.AgentDefs.Find("tester-cen");
+            Check("your own agent is saved as Markdown and read back (model id kept)", ownBack is { Model: "claude-sonnet-5-5", MaxSteps: 9 } && ownBack.Tools.SequenceEqual(own.Tools) && Znatch.Agents.AgentDefs.IsOwn("tester-cen"));
+            Znatch.Agents.AgentDefs.Delete("tester-cen");
+            Check("and deleted", Znatch.Agents.AgentDefs.Find("tester-cen") == null);
+
+            S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(800);
+            var orb = Znatch.Agents.ZntchOrb.Current;
+            Check("assistant on: the ZntchAI orb shows in the corner", orb is { IsVisible: true } && orb.Left > Left + Width / 2);
+            Znatch.Agents.ZntchBrain.Add("ty", "Znajdź mi coś o Discordzie");
+            Znatch.Agents.ZntchBrain.Add(S.AgentName, "**Discord** to komunikator. Więcej: [discord.com](https://discord.com) albo [przykład](https://example.com/).");
+            orb!.Unfold(); await Task.Delay(1500);
+            ShotOf(orb, "ui-orb.png");
+            ToggleAgent(); await Task.Delay(1200);
+            var panel = OwnedWindows.OfType<Znatch.Agents.AgentHost>().FirstOrDefault();
+            Check("the chat panel opens (Zen card) with the same conversation", panel is { IsVisible: true } && Znatch.Agents.ZntchBrain.Lines.Count >= 2);
+            if (panel != null) ShotOf(panel, "ui-zntch-chat.png");
+            ToggleAgent(); await Task.Delay(300);
+            orb.Fold();
+            Znatch.Agents.ZntchBrain.NewChat();
+            Check("the request JSON leaves 'thinking' out for models that can't turn it off", Znatch.Agents.AgentLoop.ThinkingCheck());
+            S.ShowOrb = false; UpdateAgentButton(); await Task.Delay(300);
+            Check("the orb can be switched off", Znatch.Agents.ZntchOrb.Current == null);
+            S.ShowOrb = true;
+            S.AiEnabled = false; UpdateAgentButton(); await Task.Delay(300);
+            Check("assistant off: orb gone", Znatch.Agents.ZntchOrb.Current == null);
+
+            S.StripWidth = 360; FitStrip(); await Task.Delay(200);
+            Check($"the sidebar keeps a width you dragged ({Strip.Width})", Strip.Width == 360 && StripGrip.IsVisible);
+            S.StripWidth = 0; FitStrip();
 
             // ---------- tab groups ----------
             var ga = Open("https://example.com/?group=a"); var gb = Open("https://example.com/?group=b"); var gc = Open("https://example.com/?group=c");
@@ -988,6 +1063,15 @@ public partial class MainWindow
     }
 
     [DllImport("user32.dll", EntryPoint = "GetSystemMetrics")] static extern int SmokeMetrics(int index);
+
+    static IEnumerable<System.Windows.Documents.Inline> Inlines(System.Windows.Documents.Block b) => b switch
+    {
+        System.Windows.Documents.Paragraph p => p.Inlines,
+        System.Windows.Documents.List l => l.ListItems.SelectMany(i => i.Blocks).SelectMany(Inlines),
+        _ => [],
+    };
+
+    static string LinkText(System.Windows.Documents.Hyperlink h) => string.Concat(h.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
 
     void Shot(string name)
     {

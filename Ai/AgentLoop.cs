@@ -4,12 +4,13 @@ using Anthropic.Models.Beta.Messages;
 
 namespace Znatch.Agents;
 
-// One conversation with Claude on the user's own key. Haiku does the steps; for planning it may consult
-// Opus through the advisor tool (Haiku decides when). Loop: page state → tool call → result → next step.
+// One conversation with Claude on the user's own key. The chosen model does the steps; for planning it may
+// consult the planner (Opus) through the advisor tool, when it decides to. Loop: page state → tool call → result.
 // This file is the only one that touches the Anthropic SDK: with the assistant off it is never loaded.
-public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDef> tools, string model = AgentLoop.StepModel)
+public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDef> tools, string model = AgentLoop.StepModel, string planner = AgentLoop.PlanModel)
 {
     public const string StepModel = "claude-haiku-5-5", PlanModel = "claude-opus-5-5";
+    public string Model => model;
 
     readonly AnthropicClient _client = new() { ApiKey = apiKey };
     readonly List<BetaMessageParam> _messages = [];
@@ -31,7 +32,7 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
         TokensUsed = 0; // the limit is per request (every step resends the conversation)
         var toolUnions = new List<BetaToolUnion>();
         foreach (var t in tools) toolUnions.Add(ToTool(t));
-        if (run.AllowAdvisor) toolUnions.Add(new BetaAdvisorTool20260301 { Model = PlanModel, MaxUses = 3 });
+        if (run.AllowAdvisor && planner.Length > 0) toolUnions.Add(new BetaAdvisorTool20260301 { Model = planner, MaxUses = 3 });
 
         for (int step = 0; ; step++)
         {
@@ -45,8 +46,9 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
                 Model = model,
                 MaxTokens = 4096,
                 Betas = ["advisor-tool-2026-03-01"],
-                // Haiku's simple steps: no thinking, cheaper and faster (Opus 5.5 always thinks: leave it out)
-                Thinking = model == StepModel ? new BetaThinkingConfigDisabled() : null,
+                // Haiku 5.5's simple steps: no thinking, cheaper and faster. Opus 5.5 can't turn it off and Sonnet 5.5
+                // rejects "disabled"; the older models think only when asked: leave it out for all of them
+                Thinking = model == StepModel ? new BetaThinkingConfigDisabled() : (BetaThinkingConfigParam?)null, // null = not sent (no implicit conversion of null)
                 System = system,
                 Tools = toolUnions,
                 Messages = _messages,
@@ -60,7 +62,7 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
                     if (it.TryPickBetaAdvisorMessageIterationUsage(out var adv))
                     {
                         TokensUsed += adv.InputTokens + adv.OutputTokens;
-                        run.Spend(adv.InputTokens, adv.OutputTokens, PlanModel);
+                        run.Spend(adv.InputTokens, adv.OutputTokens, planner);
                     }
 
             // nothing came back, or the model declined: say so, and keep the turns in order for the next request
@@ -115,6 +117,18 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
         var echo = m.Content.Select(b => JsonSerializer.Deserialize<BetaContentBlockParam>(JsonSerializer.Serialize(b))!).ToList();
         var back = JsonSerializer.Serialize(new BetaAssistantMessageParam { Content = echo });
         return echo.Count == 4 && echo[3].TryPickToolUse(out var u) && u.ID == "toolu_1" && back.Contains("encrypted_content") && back.Contains("advisor_tool_result");
+    }
+
+    // what goes over the wire: Haiku 5.5 says thinking "disabled", the others don't mention it (smoke test)
+    public static bool ThinkingCheck()
+    {
+        static string Body(string model) => JsonSerializer.Serialize(new MessageCreateParams
+        {
+            Model = model, MaxTokens = 10, Messages = [new BetaUserMessageParam { Content = "x" }],
+            Thinking = model == StepModel ? new BetaThinkingConfigDisabled() : (BetaThinkingConfigParam?)null,
+        });
+        string haiku = Body(StepModel), opus = Body("claude-opus-5-5");
+        return haiku.Contains("disabled") && !opus.Contains("thinking");
     }
 
     static BetaToolUnion ToTool(ToolDef t)

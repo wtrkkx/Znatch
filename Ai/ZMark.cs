@@ -1,0 +1,132 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+
+namespace Znatch.Agents;
+
+// ZntchAI thinking: the Znatch mark draws itself, a glowing head running along the stroke, in Siri colours,
+// like SnatchVision's start (its logo draws in, then pops with a ring). Loops while thinking; Done() pops it.
+// The mark is the mirrored Z of the logo: M50,13 H14 L50,51 H14 (never un-mirror it).
+public sealed class ZMark : Grid
+{
+    const double Stroke = 7;
+    static readonly Geometry Mark = Geometry.Parse("M50,13 H14 L50,51 H14");
+    // path length in 64-space: 36 + √(36² + 38²) + 36 ≈ 124.35; WPF dashes count in stroke widths
+    static readonly double Len = (36 + Math.Sqrt(36 * 36 + 38 * 38) + 36) / Stroke;
+
+    public static readonly Color[] Siri = [C("#FF6EC7"), C("#FFB86B"), C("#7AA2FF"), C("#B67CFF")];
+
+    readonly Path _fill, _head;
+    readonly Ellipse _ring;
+    readonly RotateTransform _spin = new() { CenterX = 0.5, CenterY = 0.5 };
+    readonly ScaleTransform _pop = new(1, 1, 32, 32);
+    Storyboard? _loop;
+
+    static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+
+    public static LinearGradientBrush Gradient(RotateTransform? spin = null)
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1), RelativeTransform = spin };
+        for (int i = 0; i < Siri.Length; i++) g.GradientStops.Add(new GradientStop(Siri[i], i / (double)(Siri.Length - 1)));
+        return g;
+    }
+
+    public ZMark()
+    {
+        var canvas = new Canvas { Width = 64, Height = 64, RenderTransform = _pop };
+        var track = new Path { Data = Mark, Stroke = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)), StrokeThickness = Stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+        _fill = new Path
+        {
+            Data = Mark, Stroke = Gradient(_spin), StrokeThickness = Stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round, StrokeDashArray = [Len, Len + 1], StrokeDashOffset = Len,
+            Effect = new DropShadowEffect { Color = Siri[3], BlurRadius = 10, ShadowDepth = 0, Opacity = 0.7 },
+        };
+        _head = new Path
+        {
+            Data = new EllipseGeometry(new Point(50, 13), 3.4, 3.4), Fill = Brushes.White, Opacity = 0,
+            Effect = new DropShadowEffect { Color = Siri[2], BlurRadius = 14, ShadowDepth = 0, Opacity = 1 },
+        };
+        _ring = new Ellipse { Width = 64, Height = 64, Stroke = Gradient(), StrokeThickness = 1.4, Opacity = 0, RenderTransform = new ScaleTransform(0.55, 0.55, 32, 32) };
+        canvas.Children.Add(_ring);
+        canvas.Children.Add(track);
+        canvas.Children.Add(_fill);
+        canvas.Children.Add(_head);
+        Children.Add(new Viewbox { Child = canvas });
+        IsHitTestVisible = false;
+    }
+
+    // draw → hold → undraw, forever, the colours slowly turning
+    public void Start()
+    {
+        Stop();
+        var draw = TimeSpan.FromMilliseconds(780);
+        var ease = new KeySpline(0.65, 0, 0.35, 1);
+        var dash = new DoubleAnimationUsingKeyFrames();
+        dash.KeyFrames.Add(new DiscreteDoubleKeyFrame(Len, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        dash.KeyFrames.Add(new SplineDoubleKeyFrame(0, KeyTime.FromTimeSpan(draw), ease));
+        dash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1100))));
+        dash.KeyFrames.Add(new SplineDoubleKeyFrame(-Len, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1750)), ease));
+        Storyboard.SetTarget(dash, _fill);
+        Storyboard.SetTargetProperty(dash, new PropertyPath(Shape.StrokeDashOffsetProperty));
+
+        // the head rides the stroke's end while it draws (same acceleration as the stroke), then fades
+        var head = new PointAnimationUsingPath { PathGeometry = PathGeometry.CreateFromGeometry(Mark), Duration = draw, AccelerationRatio = 0.45, DecelerationRatio = 0.45 };
+        Storyboard.SetTarget(head, _head);
+        Storyboard.SetTargetProperty(head, new PropertyPath("Data.Center"));
+        var headFade = new DoubleAnimationUsingKeyFrames();
+        headFade.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        headFade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(draw)));
+        headFade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1000))));
+        Storyboard.SetTarget(headFade, _head);
+        Storyboard.SetTargetProperty(headFade, new PropertyPath(OpacityProperty));
+
+        _loop = new Storyboard { Duration = TimeSpan.FromMilliseconds(1900), RepeatBehavior = RepeatBehavior.Forever };
+        _loop.Children.Add(dash);
+        _loop.Children.Add(head);
+        _loop.Children.Add(headFade);
+        _loop.Begin(this, true);
+        _spin.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(4)) { RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    public void Stop()
+    {
+        _loop?.Stop(this);
+        _loop = null;
+        _spin.BeginAnimation(RotateTransform.AngleProperty, null);
+    }
+
+    public void Pause()
+    {
+        _loop?.Pause(this);
+        _spin.BeginAnimation(RotateTransform.AngleProperty, null); // nothing ticks while nobody sees it
+    }
+
+    public void Resume()
+    {
+        if (_loop == null) return;
+        _loop.Resume(this);
+        _spin.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(4)) { RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    // finished: the mark stands complete, pops (spring) and sends out a ring
+    public void Done()
+    {
+        Stop();
+        _fill.StrokeDashOffset = 0;
+        _head.Opacity = 0;
+        var pop = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(650) };
+        pop.KeyFrames.Add(new SplineDoubleKeyFrame(1.1, KeyTime.FromPercent(0.45), new KeySpline(0.3, 1.5, 0.5, 1)));
+        pop.KeyFrames.Add(new SplineDoubleKeyFrame(1, KeyTime.FromPercent(1), new KeySpline(0.3, 0, 0.3, 1)));
+        _pop.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        _pop.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        var ringScale = new DoubleAnimation(0.55, 1.7, TimeSpan.FromMilliseconds(900)) { EasingFunction = Motion.Glide };
+        ((ScaleTransform)_ring.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, ringScale);
+        ((ScaleTransform)_ring.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, ringScale);
+        _ring.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromMilliseconds(900)));
+    }
+
+    public bool Thinking => _loop != null;
+}

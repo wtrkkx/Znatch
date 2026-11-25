@@ -1,0 +1,389 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+
+namespace Znatch.Agents;
+
+// How ZntchAI's messages look: light Markdown (bold, code, lists), links that show their name and open a
+// preview (Ctrl+click: a tab), and under a message Discord-style cards for its links.
+public static class ChatRender
+{
+    public static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
+    public static readonly FontFamily Text = new("Segoe UI Variable Text, Segoe UI");
+
+    static readonly Regex Inline = new(@"\[(?<t>[^\]\n]+)\]\((?<u>https?://[^\s)]+)\)|(?<b>https?://[^\s<>()\[\]""']+[^\s<>()\[\]""'.,;:!?])|\*\*(?<s>[^*\n]+)\*\*|`(?<c>[^`\n]+)`",
+                                       RegexOptions.Compiled);
+
+    // one line of the conversation as it shows in a chat; display: the orb's large, light type
+    public static FrameworkElement Line(ChatLine line, bool display = false)
+    {
+        if (line.IsStep)
+        {
+            var step = new TextBlock { Text = "→ " + line.Text, FontSize = 11.5, Opacity = 0.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 1, 4, 1) };
+            step.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            return step;
+        }
+        if (line.IsPage) return PageChip(line);
+        var doc = Document(line.Text, display, out var urls);
+        var box = new RichTextBox
+        {
+            Document = doc, IsReadOnly = true, IsDocumentEnabled = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            Padding = new Thickness(0), IsTabStop = false, Cursor = Cursors.Arrow,
+        };
+        box.SetResourceReference(Control.ForegroundProperty, "ZText");
+        var bubble = new Border { CornerRadius = new CornerRadius(14), Padding = line.Mine ? new Thickness(12, 7, 12, 7) : new Thickness(2, 4, 2, 4), Child = box };
+        if (line.Mine)
+        {
+            bubble.HorizontalAlignment = HorizontalAlignment.Right;
+            bubble.MaxWidth = 300;
+            bubble.SetResourceReference(Border.BackgroundProperty, "ZCard");
+        }
+        var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
+        stack.Children.Add(bubble);
+        if (!line.Mine)
+            foreach (var u in urls.Distinct().Take(3)) // the first three links get a card
+                stack.Children.Add(Embed(u));
+        return stack;
+    }
+
+    // ---------- light Markdown ----------
+
+    public static FlowDocument Document(string text, bool display, out List<string> urls)
+    {
+        var found = new List<string>();
+        var doc = new FlowDocument
+        {
+            FontFamily = display ? Display : Text, FontSize = display ? 16 : 13.5, PagePadding = new Thickness(0),
+            FontWeight = display ? FontWeights.Light : FontWeights.Normal, LineHeight = display ? 23 : 20, TextAlignment = TextAlignment.Left,
+        };
+        List? list = null;
+        bool code = false;
+        Paragraph? codeBlock = null;
+        foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var l = raw.TrimEnd();
+            if (l.TrimStart().StartsWith("```"))
+            {
+                code = !code;
+                codeBlock = code ? new Paragraph { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 4), Padding = new Thickness(8) } : null;
+                if (codeBlock != null) { codeBlock.SetResourceReference(Paragraph.BackgroundProperty, "ZCard"); doc.Blocks.Add(codeBlock); }
+                list = null;
+                continue;
+            }
+            if (code) { if (codeBlock!.Inlines.Count > 0) codeBlock.Inlines.Add(new LineBreak()); codeBlock.Inlines.Add(new Run(raw)); continue; }
+            var bullet = Regex.Match(l, @"^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$");
+            if (bullet.Success)
+            {
+                var numbered = bullet.Groups[1].Success;
+                if (list == null || (list.MarkerStyle == TextMarkerStyle.Decimal) != numbered)
+                {
+                    list = new List { MarkerStyle = numbered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc, Margin = new Thickness(0, 2, 0, 2), Padding = new Thickness(18, 0, 0, 0) };
+                    doc.Blocks.Add(list);
+                }
+                var p = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
+                AddInlines(p.Inlines, bullet.Groups[2].Value, found);
+                list.ListItems.Add(new ListItem(p));
+                continue;
+            }
+            list = null;
+            if (l.Length == 0) continue;
+            var heading = Regex.Match(l, @"^#{1,4}\s+(.*)$");
+            var para = new Paragraph { Margin = new Thickness(0, 3, 0, 3) };
+            if (heading.Success) { para.FontWeight = FontWeights.SemiBold; para.FontSize = doc.FontSize + 1.5; l = heading.Groups[1].Value; }
+            AddInlines(para.Inlines, l, found);
+            doc.Blocks.Add(para);
+        }
+        urls = found;
+        return doc;
+    }
+
+    static void AddInlines(InlineCollection into, string text, List<string> urls)
+    {
+        int at = 0;
+        foreach (Match m in Inline.Matches(text))
+        {
+            if (m.Index > at) into.Add(new Run(text[at..m.Index]));
+            if (m.Groups["u"].Success) { into.Add(Link(m.Groups["t"].Value, m.Groups["u"].Value)); urls.Add(m.Groups["u"].Value); }
+            else if (m.Groups["b"].Success) { into.Add(Link(Short(m.Groups["b"].Value), m.Groups["b"].Value)); urls.Add(m.Groups["b"].Value); }
+            else if (m.Groups["s"].Success) into.Add(new Bold(new Run(m.Groups["s"].Value)));
+            else
+            {
+                var c = new Run(m.Groups["c"].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 };
+                c.SetResourceReference(TextElement.BackgroundProperty, "ZCard");
+                into.Add(c);
+            }
+            at = m.Index + m.Length;
+        }
+        if (at < text.Length) into.Add(new Run(text[at..]));
+    }
+
+    // a bare address shows as host and a short path: github.com/anthropics/claude-plu…
+    public static string Short(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return url;
+        var host = u.Host.StartsWith("www.") ? u.Host[4..] : u.Host;
+        var path = u.AbsolutePath.TrimEnd('/');
+        var s = host + path;
+        return s.Length > 42 ? s[..41] + "…" : s;
+    }
+
+    // click: a preview; Ctrl+click: a new tab
+    static Hyperlink Link(string text, string url)
+    {
+        var h = new Hyperlink(new Run(text)) { ToolTip = url + "\nKliknij: podgląd · Ctrl+klik: nowa karta", TextDecorations = null, Cursor = Cursors.Hand };
+        h.SetResourceReference(TextElement.ForegroundProperty, "ZAccent");
+        h.MouseEnter += (_, _) => h.TextDecorations = TextDecorations.Underline;
+        h.MouseLeave += (_, _) => h.TextDecorations = null;
+        h.Click += (_, _) => { if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) ZntchBrain.OpenLink(url); else ZntchBrain.Peek(url); };
+        return h;
+    }
+
+    // ---------- Discord-style link cards ----------
+
+    static FrameworkElement Embed(string url)
+    {
+        var bar = new Border { Width = 4, CornerRadius = new CornerRadius(2, 0, 0, 2) };
+        bar.SetResourceReference(Border.BackgroundProperty, "ZAccent");
+        var site = new TextBlock { FontSize = 11.5, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
+        var title = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 3), Cursor = Cursors.Hand };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");
+        title.MouseLeftButtonUp += (_, _) => { if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) ZntchBrain.OpenLink(url); else ZntchBrain.Peek(url); };
+        var desc = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, MaxHeight = 54, TextTrimming = TextTrimming.WordEllipsis, Opacity = 0.85 };
+        var image = new Image { MaxWidth = 320, MaxHeight = 180, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
+        foreach (var t in new[] { site, desc }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        var body = new StackPanel { Margin = new Thickness(12, 9, 12, 11) };
+        body.Children.Add(site);
+        body.Children.Add(title);
+        body.Children.Add(desc);
+        body.Children.Add(image);
+        var row = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Left);
+        row.Children.Add(bar);
+        row.Children.Add(body);
+        var card = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 4, 0, 4), MaxWidth = 400, HorizontalAlignment = HorizontalAlignment.Left, Child = row, Visibility = Visibility.Collapsed };
+        card.SetResourceReference(Border.BackgroundProperty, "ZCard");
+        _ = Fill();
+        return card;
+
+        async Task Fill()
+        {
+            if (await LinkPreview.Get(url) is not { } p) return; // nothing to show: no card at all
+            site.Text = p.Site;
+            title.Text = p.Title;
+            desc.Text = p.Description;
+            desc.Visibility = p.Description.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (p.Color is { } c) bar.Background = new SolidColorBrush(c);
+            if (p.Image is { } img && await LinkPreview.Image(img) is { } bytes)
+            {
+                try
+                {
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.StreamSource = new System.IO.MemoryStream(bytes);
+                    bmp.DecodePixelWidth = 640;
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    image.Source = bmp;
+                    image.Visibility = Visibility.Visible;
+                }
+                catch (Exception ex) when (ex is NotSupportedException or System.IO.IOException or System.Runtime.InteropServices.COMException or System.IO.FileFormatException) { }
+            }
+            card.Visibility = Visibility.Visible;
+            Motion.Enter(card);
+        }
+    }
+
+    // the agent's own tab: title, address, and what you can do with it (a hidden page has no picture to show)
+    static FrameworkElement PageChip(ChatLine line)
+    {
+        var panel = new StackPanel();
+        var title = new TextBlock { Text = line.Text, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var url = new TextBlock { Text = Short(line.Url ?? ""), FontSize = 11.5, Opacity = 0.6, TextTrimming = TextTrimming.CharacterEllipsis };
+        foreach (var t in new[] { title, url }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        buttons.Children.Add(Pill("Podgląd", "Zobacz stronę asystenta w podglądzie", () => ZntchBrain.Peek(line.Url ?? "")));
+        buttons.Children.Add(Pill("Otwórz jako kartę", "Ta strona staje się Twoją kartą", () => ZntchBrain.OpenAsTab(line.TabId ?? "")));
+        var text = new StackPanel { Margin = new Thickness(12, 9, 12, 11) };
+        text.Children.Add(new TextBlock { Text = $"Karta {ZntchBrain.Name} (w tle)", FontSize = 11, Opacity = 0.55, Foreground = Brushes.Gray });
+        text.Children.Add(title);
+        text.Children.Add(url);
+        text.Children.Add(buttons);
+        panel.Children.Add(text);
+        var card = new Border { CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 6, 0, 6), MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left, Child = panel, BorderThickness = new Thickness(1) };
+        card.SetResourceReference(Border.BackgroundProperty, "ZCard");
+        card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
+        return card;
+    }
+
+    public static Button Pill(string text, string tip, Action click)
+    {
+        var b = new Button { Content = text, ToolTip = tip, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 4, 10, 4) };
+        b.SetResourceReference(FrameworkElement.StyleProperty, "Pill");
+        b.Click += (_, _) => click();
+        System.Windows.Automation.AutomationProperties.SetName(b, tip);
+        return b;
+    }
+}
+
+// Premium motion, after SnatchVision: blocks rise in from a soft blur, on a long glide.
+public static class Motion
+{
+    public static readonly IEasingFunction Glide = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 5 }; // ≈ cubic-bezier(.22,1,.36,1)
+    public static readonly IEasingFunction Spring = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 };
+
+    public static void Enter(UIElement e, int delayMs = 0, double from = 8)
+    {
+        var t = new TranslateTransform(0, from);
+        e.RenderTransform = t;
+        var keep = e.Effect is BlurEffect ? null : e.Effect; // a shadow it had comes back afterwards
+        var blur = new BlurEffect { Radius = 6, RenderingBias = RenderingBias.Performance };
+        e.Effect = blur;
+        e.Opacity = 0;
+        var begin = TimeSpan.FromMilliseconds(delayMs);
+        var dur = TimeSpan.FromMilliseconds(560);
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)) { BeginTime = begin, EasingFunction = Glide };
+        var rise = new DoubleAnimation(from, 0, dur) { BeginTime = begin, EasingFunction = Glide };
+        var sharpen = new DoubleAnimation(6, 0, dur) { BeginTime = begin, EasingFunction = Glide };
+        sharpen.Completed += (_, _) => { if (e.Effect == blur) e.Effect = keep; }; // a blur left on costs every frame
+        e.BeginAnimation(UIElement.OpacityProperty, fade);
+        t.BeginAnimation(TranslateTransform.YProperty, rise);
+        blur.BeginAnimation(BlurEffect.RadiusProperty, sharpen);
+    }
+}
+
+// Link previews like Discord's: the page's own title, description, picture and colour (og: tags).
+// Asked only for links in ZntchAI's answers; never for this computer or the local network.
+public static class LinkPreview
+{
+    public sealed record Card(string Site, string Title, string Description, Uri? Image, Color? Color);
+
+    static HttpClient? _http; // made on first use: none while the assistant is off
+    static readonly ConcurrentDictionary<string, Task<Card?>> Cache = new();
+
+    public static Task<Card?> Get(string url) => Cache.GetOrAdd(url, Fetch);
+
+    static async Task<Card?> Fetch(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return null;
+        try
+        {
+            if (!await IsPublic(u.Host)) return null;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5)); // the whole fetch, body included
+            using var req = new HttpRequestMessage(HttpMethod.Get, u);
+            req.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Znatch/0.9 (link preview)");
+            req.Headers.Accept.ParseAdd("text/html");
+            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType is not ("text/html" or "application/xhtml+xml")) return null;
+            if (resp.RequestMessage?.RequestUri is { } final && !await IsPublic(final.Host)) return null; // a redirect into the local network
+            await using var s = await resp.Content.ReadAsStreamAsync(cts.Token);
+            var buf = new byte[300_000]; // the head is enough; never more than 300 KB
+            int n = 0, r;
+            while (n < buf.Length && (r = await s.ReadAsync(buf.AsMemory(n), cts.Token)) > 0) n += r;
+            return Parse(Encoding.UTF8.GetString(buf, 0, n), resp.RequestMessage?.RequestUri ?? u);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Net.Sockets.SocketException or System.IO.IOException or InvalidOperationException) { return null; }
+    }
+
+    // the card's picture, through the same guarded client, at most 2 MB
+    public static async Task<byte[]?> Image(Uri u)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var resp = await Http.GetAsync(u, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true) return null;
+            await using var s = await resp.Content.ReadAsStreamAsync(cts.Token);
+            var ms = new System.IO.MemoryStream();
+            var buf = new byte[81920];
+            int r;
+            while ((r = await s.ReadAsync(buf, cts.Token)) > 0)
+            {
+                ms.Write(buf, 0, r);
+                if (ms.Length > 2_000_000) return null;
+            }
+            return ms.ToArray();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Net.Sockets.SocketException or System.IO.IOException or InvalidOperationException) { return null; }
+    }
+
+    // every connection, redirects included, checks the address it really connects to (no DNS tricks into the local network)
+    static HttpClient Http => _http ??= new HttpClient(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = true, MaxAutomaticRedirections = 5,
+        ConnectCallback = async (ctx, ct) =>
+        {
+            var ips = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct);
+            if (ips.Length == 0 || !ips.All(Public)) throw new HttpRequestException("adres w sieci lokalnej");
+            var sock = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try { await sock.ConnectAsync(ips[0], ctx.DnsEndPoint.Port, ct); }
+            catch { sock.Dispose(); throw; }
+            return new System.Net.Sockets.NetworkStream(sock, ownsSocket: true);
+        },
+    }) { Timeout = TimeSpan.FromSeconds(6) };
+
+    static readonly Regex MetaTag = new(@"<meta\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly Regex Attr = new(@"([\w:-]+)\s*=\s*(?:""([^""]*)""|'([^']*)')", RegexOptions.Compiled);
+
+    public static Card? Parse(string html, Uri page)
+    {
+        var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in MetaTag.Matches(html))
+        {
+            var a = Attr.Matches(m.Value).ToDictionary(x => x.Groups[1].Value.ToLowerInvariant(), x => x.Groups[2].Success ? x.Groups[2].Value : x.Groups[3].Value);
+            var key = a.GetValueOrDefault("property") ?? a.GetValueOrDefault("name");
+            if (key != null && a.TryGetValue("content", out var v) && !meta.ContainsKey(key)) meta[key] = WebUtility.HtmlDecode(v).Trim();
+        }
+        var title = meta.GetValueOrDefault("og:title") ?? meta.GetValueOrDefault("twitter:title")
+                    ?? (Regex.Match(html, @"<title[^>]*>([^<]{1,300})</title>", RegexOptions.IgnoreCase) is { Success: true } t ? WebUtility.HtmlDecode(t.Groups[1].Value).Trim() : null);
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        var desc = meta.GetValueOrDefault("og:description") ?? meta.GetValueOrDefault("description") ?? "";
+        if (desc.Length > 300) desc = desc[..300] + "…";
+        var host = page.Host.StartsWith("www.") ? page.Host[4..] : page.Host;
+        Uri? image = (meta.GetValueOrDefault("og:image") ?? meta.GetValueOrDefault("twitter:image")) is { Length: > 0 } im
+                     && Uri.TryCreate(page, im, out var iu) && iu.Scheme is "http" or "https" ? iu : null;
+        Color? color = null;
+        if (meta.GetValueOrDefault("theme-color") is { Length: > 0 } tc)
+            try { color = (Color)ColorConverter.ConvertFromString(tc); } catch (FormatException) { }
+        return new Card(meta.GetValueOrDefault("og:site_name") ?? host, title.Length > 120 ? title[..120] + "…" : title, desc, image, color);
+    }
+
+    // only addresses on the internet: not this computer, not the home or office network
+    static async Task<bool> IsPublic(string host)
+    {
+        if (host.Length == 0 || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".local") || host.EndsWith(".lan")) return false;
+        var ips = IPAddress.TryParse(host, out var ip) ? [ip] : await Dns.GetHostAddressesAsync(host);
+        return ips.Length > 0 && ips.All(Public);
+    }
+
+    public static bool Public(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal) return false;
+        var b = ip.GetAddressBytes();
+        if (b.Length != 4) return true;
+        return !(b[0] == 10 || b[0] == 127 || b[0] == 0 || (b[0] == 169 && b[1] == 254) || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                 || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] <= 127));
+    }
+
+    [Conditional("DEBUG")]
+    public static void SelfCheck()
+    {
+        var c = Parse("""<html><head><title>X</title><meta property="og:title" content="Discord &amp; friends"><meta content="Chat" name="description"><meta property='og:image' content='/i.png'><meta name="theme-color" content="#5865F2"></head>""", new Uri("https://discord.com/a"));
+        Debug.Assert(c is { Title: "Discord & friends", Description: "Chat", Site: "discord.com" } && c.Image?.AbsoluteUri == "https://discord.com/i.png" && c.Color != null, "og tags are read");
+        Debug.Assert(!Public(IPAddress.Parse("192.168.1.1")) && !Public(IPAddress.Parse("127.0.0.1")) && !Public(IPAddress.Parse("10.2.3.4")) && Public(IPAddress.Parse("140.82.112.3")), "no local network");
+        var sh = ChatRender.Short("https://github.com/anthropics/claude-plugins-official");
+        Debug.Assert(sh.StartsWith("github.com/anthropics/claude-") && sh.EndsWith('…') && sh.Length == 42, "a long address is shortened");
+    }
+}

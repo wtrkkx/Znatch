@@ -73,6 +73,7 @@ public partial class App : Application
         Ai.SelfCheck();
         Privacy.SelfCheck();
         Bookmarks.SelfCheck();
+        Znatch.Agents.LinkPreview.SelfCheck();
         SettingsFile.SelfCheck();
         Secrets.SelfCheck();
         Znatch.Agents.Danger.SelfCheck();
@@ -92,6 +93,7 @@ public partial class App : Application
         };
         var s = Settings.Current; // theme names from 0.1.0
         s.Theme = s.Theme switch { "Dark" => "czern", "Light" => "biel", "System" => "system", var k => k };
+        if (s.AgentName == "Asystent") s.AgentName = "ZntchAI"; // the assistant's new name (0.9.2)
         ApplyTheme();
         Backup.BeforeUpdate(); // a new version: keep a copy of what the old one left
         base.OnStartup(e);

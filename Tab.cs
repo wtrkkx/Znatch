@@ -106,6 +106,8 @@ public sealed class Tab : INotifyPropertyChanged
     public bool Suspended { get => _suspended; set { if (Set(ref _suspended, value)) On(nameof(Asleep)); } }
     // the built-in agent is working in this tab (shown on the tab; the agent's stop button ends it)
     public bool AgentControlled { get => _agent; set => Set(ref _agent, value); }
+    bool _hidden;
+    public bool Hidden { get => _hidden; set => Set(ref _hidden, value); } // ZntchAI's own tab: works in the background, not in your tab list
 
     public event PropertyChangedEventHandler? PropertyChanged;
     void On(string n) => PropertyChanged?.Invoke(this, new(n));

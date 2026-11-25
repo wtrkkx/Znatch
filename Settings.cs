@@ -106,7 +106,12 @@ public sealed class Settings
 
     // the assistant (off by default: with it off, none of its code loads); its key is in Credential Manager
     public bool AiEnabled { get; set; }
-    public string AgentName { get; set; } = "Asystent";
+    public string AgentName { get; set; } = "ZntchAI";
+    public string AgentModel { get; set; } = "claude-haiku-5-5"; // the model doing the steps
+    public string AgentPlanner { get; set; } = "claude-opus-5-5"; // advisor for planning; "" = none
+    public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing = allow)
+    public bool ShowOrb { get; set; } = true; // the ZntchAI orb in the corner (only with the assistant on)
+    public double StripWidth { get; set; } // tab sidebar width dragged by hand; 0 = automatic
     public double AgentDailyLimitUsd { get; set; } = 1.0;
     public bool AgentSeen { get; set; }
     // Chrome DevTools Protocol on 127.0.0.1 (random port) for Playwright / MCP; off by default

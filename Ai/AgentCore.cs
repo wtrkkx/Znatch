@@ -27,6 +27,9 @@ public sealed class AgentRun(CancellationTokenSource stop)
     public Tab? HomeTab { get; set; } // a sub-agent's own tab: its page tools and open_tab use it
     public required Func<string, JsonElement, AgentRun, Task<ToolResult>> Run { get; init; }
     public required Func<string, Task<bool>> Ask { get; init; }
+    // a tool set to "ask" in the permissions: true when the user allowed it (once, or from now on)
+    public Func<string, string, Task<bool>>? AskTool { get; init; }
+    public bool OwnTab { get; init; } // the main assistant: open_tab makes its own hidden tab instead of touching yours
     public Action<string> Say { get; init; } = _ => { };
     public Action<string> Step { get; init; } = _ => { };
 
@@ -34,8 +37,17 @@ public sealed class AgentRun(CancellationTokenSource stop)
     {
         Token.ThrowIfCancellationRequested(); // after Stop no further tool runs, even one queued in the same turn
         if (Tools.Count > 0 && !Tools.Contains(tool)) return Task.FromResult(new ToolResult($"Narzędzie {tool} nie jest dostępne dla tego agenta.", Error: true));
+        var perm = Permissions.Of(tool);
+        if (perm == Permissions.Deny) return Task.FromResult(new ToolResult($"Narzędzie {tool} jest wyłączone w uprawnieniach.", Error: true));
         Step($"{tool} {Short(input)}");
-        return Run(tool, input, this);
+        return perm == Permissions.AskEach ? AskThenRun(tool, input) : Run(tool, input, this);
+    }
+
+    async Task<ToolResult> AskThenRun(string tool, JsonElement input)
+    {
+        var q = $"Użyć narzędzia {tool}? {Short(input)}";
+        if (!await (AskTool?.Invoke(tool, q) ?? Ask(q))) return new ToolResult("Użytkownik nie pozwolił.", Error: true);
+        return await Run(tool, input, this);
     }
 
     static string Short(JsonElement e)
@@ -55,7 +67,7 @@ public static class Usage
 
     // $ per million tokens (input, output); Haiku 5.5 costs more for prompts over 100K tokens
     static (double In, double Out) Price(string model, long input) =>
-        model.Contains("opus") ? (4, 20) : input > 100_000 ? (0.50, 2.50) : (0.10, 0.50);
+        model == "claude-haiku-5-5" && input > 100_000 ? (0.50, 2.50) : Models.Of(model) is var m ? (m.In, m.Out) : default;
 
     static Day Load() => Store.Load("usage.json", new Day("", 0)) is { } d && d.Date == DateTime.Now.ToString("yyyy-MM-dd") ? d : new Day(DateTime.Now.ToString("yyyy-MM-dd"), 0);
 
@@ -66,6 +78,46 @@ public static class Usage
         var (pi, po) = Price(model, input);
         var d = Load();
         Store.Save("usage.json", d with { Usd = d.Usd + (input * pi + output * po) / 1_000_000 });
+    }
+}
+
+// The models you can pick in Settings → ZntchAI, with their price per million tokens (input, output).
+public sealed record ModelInfo(string Id, string Label, double In, double Out)
+{
+    public override string ToString() => $"{Label}  ·  ${In:0.##} / ${Out:0.##}";
+}
+
+public static class Models
+{
+    public const string Planner = "claude-opus-5-5"; // a valid advisor for every model below
+
+    public static readonly ModelInfo[] All =
+    [
+        new("claude-haiku-5-5", "Haiku 5.5 (szybki, tani)", 0.10, 0.50),
+        new("claude-sonnet-5-5", "Sonnet 5.5", 2, 10),
+        new("claude-opus-5-5", "Opus 5.5 (najmocniejszy)", 4, 20),
+        new("claude-sonnet-5", "Sonnet 5", 2, 10),
+        new("claude-opus-4-8", "Opus 4.8", 5, 25),
+        new("claude-sonnet-4-6", "Sonnet 4.6", 3, 15),
+        new("claude-haiku-4-5", "Haiku 4.5", 1, 5),
+    ];
+
+    public static ModelInfo Of(string id) => All.FirstOrDefault(m => m.Id == id) ?? All[0];
+}
+
+// Permissions, like Claude Code's: each tool is allowed, asks before every use, or is off. The safety questions
+// built into the tools (paying, sending forms, deleting, new sites, running code, memory) stay whatever is set here.
+public static class Permissions
+{
+    public const string Allow = "allow", AskEach = "ask", Deny = "deny";
+
+    public static string Of(string tool) => Settings.Current.ToolPermissions.GetValueOrDefault(tool, Allow);
+
+    public static void Set(string tool, string value)
+    {
+        if (value == Allow) Settings.Current.ToolPermissions.Remove(tool);
+        else Settings.Current.ToolPermissions[tool] = value;
+        Settings.Current.Save();
     }
 }
 

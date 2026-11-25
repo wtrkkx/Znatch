@@ -74,8 +74,9 @@ public partial class MainWindow : Window
 
     ListCollectionView Live(bool pinned)
     {
-        var v = new ListCollectionView(_tabs) { Filter = o => ((Tab)o).Pinned == pinned && ((Tab)o).Space == _space, IsLiveFiltering = true };
+        var v = new ListCollectionView(_tabs) { Filter = o => ((Tab)o).Pinned == pinned && ((Tab)o).Space == _space && !((Tab)o).Hidden, IsLiveFiltering = true };
         v.LiveFilteringProperties.Add(nameof(Tab.Pinned));
+        v.LiveFilteringProperties.Add(nameof(Tab.Hidden));
         if (!pinned)
         {
             // each group under one header; an ungrouped tab is its own "group" without a header, so order stays as is
@@ -87,10 +88,10 @@ public partial class MainWindow : Window
     }
 
     // what the user sees: pinned first, then the rest
-    List<Tab> Ordered() => [.. _tabs.Where(t => t.Pinned && !t.Closing && t.Space == _space), .. _tabs.Where(t => !t.Pinned && !t.Closing && t.Space == _space)];
+    List<Tab> Ordered() => [.. _tabs.Where(t => t.Pinned && !t.Closing && !t.Hidden && t.Space == _space), .. _tabs.Where(t => !t.Pinned && !t.Closing && !t.Hidden && t.Space == _space)];
 
     // every space, for the session file
-    List<Tab> AllOrdered() => [.. _tabs.Where(t => t.Pinned && !t.Closing), .. _tabs.Where(t => !t.Pinned && !t.Closing)];
+    List<Tab> AllOrdered() => [.. _tabs.Where(t => t.Pinned && !t.Closing && !t.Hidden), .. _tabs.Where(t => !t.Pinned && !t.Closing && !t.Hidden)];
 
     // ---------- session ----------
 
@@ -382,6 +383,7 @@ public partial class MainWindow : Window
         {
             if (Kiosk) { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } return; } // kiosk: one page only
             if (!AgentMayGo(t, e.Uri)) { e.Handled = true; return; } // the agent's page can't open windows to sites without a yes
+            if (t.Hidden) { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } return; } // never a tab of yours
             // sign-in pop-ups ("Continue with Google"…) float over the page like a preview, in the tab's own
             // engine and profile (private, Tor and fresh spaces included), and close themselves when done
             if (PopupWindow.IsPopup(e))
@@ -808,6 +810,32 @@ public partial class MainWindow : Window
     }
 
     // the sidebar folds to its logos and back, smoothly (ease-in-out, like macOS)
+    // ---------- resizing the sidebar by its edge ----------
+
+    double _dragW;
+
+    void OnStripDragStart(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e) => _dragW = Strip.ActualWidth;
+
+    void OnStripDrag(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        _dragW = Mouse.GetPosition(Strip).X; // where the edge is wanted (Thumb deltas follow the moving edge)
+        if (Tiny) { if (_dragW > 150) { S.StripWidth = 200; ToggleIconsOnly(); } return; } // pulled out: names come back
+        if (_dragW < 150) { ToggleIconsOnly(); return; } // pushed in far enough: icons only
+        S.StripWidth = Math.Clamp(_dragW, 180, 460);
+        Strip.BeginAnimation(WidthProperty, null);
+        FitStrip();
+    }
+
+    void OnStripDragDone(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => S.Save();
+
+    void OnStripGripReset(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        S.StripWidth = 0; // back to a fifth of the window
+        S.Save();
+        FitStrip();
+        e.Handled = true;
+    }
+
     void ToggleIconsOnly()
     {
         double from = Strip.ActualWidth;
@@ -981,6 +1009,7 @@ public partial class MainWindow : Window
     void OnSourceInitialized(object? sender, EventArgs e)
     {
         _chrome = WindowChrome.GetWindowChrome(this);
+        MoveToTestScreen(); // tests never cover the main monitor
         int round = 2; // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND: rounded window on Windows 11
         DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 33, ref round, sizeof(int));
         UpdateStrip();
@@ -1052,7 +1081,9 @@ public partial class MainWindow : Window
     void FitStrip()
     {
         bool narrow = Tiny && !_editing;
-        Strip.Width = S.TopTabs ? double.NaN : narrow ? 64 : Math.Clamp(ActualWidth * 0.2, 208, 280);
+        // a width you dragged wins over the automatic fifth of the window
+        Strip.Width = S.TopTabs ? double.NaN : narrow ? 64 : S.StripWidth > 0 ? Math.Clamp(S.StripWidth, 180, 460) : Math.Clamp(ActualWidth * 0.2, 208, 280);
+        StripGrip.Visibility = S.TopTabs ? Visibility.Collapsed : Visibility.Visible;
         AddressBox.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         BrandText.Visibility = S.TopTabs || narrow ? Visibility.Collapsed : Visibility.Visible;
         // tabs on top in a narrow window: with a single space its bar gives the room to the tabs
@@ -1271,6 +1302,7 @@ public partial class MainWindow : Window
         UpdateShield();
         UpdateAgentButton();
         bool theme = App.ApplyTheme();
+        if (theme) ThemeChanged?.Invoke(); // the orb and the chat repaint their glass
         if (theme) Logos.ForgetThemeMarks(); // near-black brand marks follow the new text colour
         var layout = LayoutKey();
         if (layout != _layoutKey) ApplyLayout();

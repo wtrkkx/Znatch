@@ -119,4 +119,45 @@ public partial class MainWindow
         // after the window has finished showing: changing its chrome while it's being created crashes WPF
         Dispatcher.InvokeAsync(() => { _userFull = true; SetFullscreen(true); Topmost = true; }, System.Windows.Threading.DispatcherPriority.ContextIdle);
     }
+
+    // ---------- tests run on the other monitor (--smoke, or ZNATCH_SCREEN=2): the main one stays yours ----------
+
+    internal static bool OnTestScreen => Environment.GetCommandLineArgs().Contains("--smoke") || Environment.GetEnvironmentVariable("ZNATCH_SCREEN") == "2";
+
+    [StructLayout(LayoutKind.Sequential)] struct MonRect { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct MonInfo { public int Size; public MonRect Monitor, Work; public int Flags; }
+    delegate bool MonEnum(IntPtr h, IntPtr dc, ref MonRect r, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonEnum cb, IntPtr data);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr h, ref MonInfo mi);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    // the work area of the first monitor that isn't the main one, in screen pixels
+    static (int L, int T, int R, int B)? OtherMonitor()
+    {
+        (int, int, int, int)? found = null;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr dc, ref MonRect r, IntPtr d) =>
+        {
+            var mi = new MonInfo { Size = Marshal.SizeOf<MonInfo>() };
+            if (found == null && GetMonitorInfo(h, ref mi) && (mi.Flags & 1) == 0) found = (mi.Work.L, mi.Work.T, mi.Work.R, mi.Work.B);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // the whole monitor a window is on, in screen pixels (the kiosk test compares against it)
+    internal static (int Width, int Height) MonitorSize(IntPtr hwnd)
+    {
+        var mi = new MonInfo { Size = Marshal.SizeOf<MonInfo>() };
+        return GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi) ? (mi.Monitor.R - mi.Monitor.L, mi.Monitor.B - mi.Monitor.T) : (0, 0);
+    }
+
+    // before the first paint: onto the other monitor, at most its size (no second monitor: stays where it is)
+    void MoveToTestScreen()
+    {
+        if (!OnTestScreen || OtherMonitor() is not { } m) return;
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        int w = Math.Min(1280, m.R - m.L - 40), h = Math.Min(800, m.B - m.T - 40);
+        SetWindowPos(hwnd, IntPtr.Zero, m.L + 20, m.T + 20, w, h, 0x0014); // SWP_NOZORDER | SWP_NOACTIVATE
+    }
 }

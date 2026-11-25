@@ -16,7 +16,11 @@ public sealed record AgentDef(string Name, string Description, string Model, str
         var fm = Frontmatter.Parse(text, out var body);
         if (body.Trim().Length == 0) return null;
         if (!fm.ContainsKey("tools")) return null; // an agent without a tool list would get everything: it isn't loaded
-        var model = fm.GetValueOrDefault("model", "haiku").Contains("opus", StringComparison.OrdinalIgnoreCase) ? AgentLoop.PlanModel : AgentLoop.StepModel;
+        // a full model id from the list, or just "haiku" / "sonnet" / "opus"
+        var m = fm.GetValueOrDefault("model", "haiku");
+        var model = Models.All.Any(x => x.Id == m) ? m
+            : m.Contains("opus", StringComparison.OrdinalIgnoreCase) ? "claude-opus-5-5"
+            : m.Contains("sonnet", StringComparison.OrdinalIgnoreCase) ? "claude-sonnet-5-5" : "claude-haiku-5-5";
         var tools = fm.GetValueOrDefault("tools", "").Trim('[', ']').Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(t => t.Trim('"', '\'')).Where(t => t != "delegate").ToArray(); // a sub-agent never delegates further
         return new AgentDef(fm.GetValueOrDefault("name", fallbackName), fm.GetValueOrDefault("description", ""), model, tools,
@@ -87,6 +91,21 @@ public static class AgentDefs
     }
 
     public static AgentDef? Find(string name) => All().FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    // your own agents are files in the folder; the four built in can be overridden but not deleted
+    static string FileOf(string name) => Path.Combine(Dir, string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".md");
+    public static bool IsOwn(string name) => File.Exists(FileOf(name));
+
+    public static string Save(AgentDef a)
+    {
+        Directory.CreateDirectory(Dir);
+        static string One(string s) => s.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        var md = $"---\nname: {One(a.Name)}\ndescription: {One(a.Description)}\nmodel: {a.Model}\ntools: [{string.Join(", ", a.Tools)}]\nmax_steps: {a.MaxSteps}\n---\n{a.Role.Trim()}\n";
+        File.WriteAllText(FileOf(a.Name), md);
+        return FileOf(a.Name);
+    }
+
+    public static void Delete(string name) { if (IsOwn(name)) File.Delete(FileOf(name)); }
 }
 
 // one running (or queued) sub-agent, shown in the assistant's panel with its own stop
@@ -108,14 +127,21 @@ public static class SubAgents
     static readonly SemaphoreSlim Slots = new(3);
     public static readonly ObservableCollection<SubAgentView> Active = [];
 
-    public static readonly ToolDef DelegateTool = new("delegate",
-        "Zleca zadanie agentowi (osobny kontekst, własna karta, wąskie narzędzia); wraca krótkie podsumowanie. Agenci: " +
+    // built per request: agents you made a moment ago are on the list
+    public static ToolDef DelegateTool() => new("delegate",
+        "Zleca zadanie agentowi (osobny kontekst, własna karta w tle, wąskie narzędzia); wraca krótkie podsumowanie. Agenci: " +
         string.Join("; ", AgentDefs.All().Select(a => $"{a.Name}: {a.Description}")),
         """{"properties":{"agent":{"type":"string"},"task":{"type":"string"}},"required":["agent","task"]}""");
 
+    public static readonly ToolDef CreateAgentTool = new("create_agent",
+        "Tworzy nowego agenta (plik Markdown, użytkownik go widzi i może zmienić): nazwa, co robi, instrukcje, narzędzia z listy. Wymaga zgody.",
+        """{"properties":{"name":{"type":"string"},"description":{"type":"string"},"instructions":{"type":"string"},"tools":{"type":"array","items":{"type":"string"}},"model":{"type":"string"}},"required":["name","description","instructions","tools"]}""",
+        Risk.Always);
+
     // parent: the main run (its stop stops this one too, its yes/no questions are asked the same way)
     public static async Task<ToolResult> Run(string apiKey, AgentDef def, string task, AgentRun parent,
-                                              Func<AgentRun, Task<Tab?>> ownTab, Action<IEnumerable<Tab>> sleep, Action<AgentRun> unmark)
+                                              Func<AgentRun, Task<Tab?>> ownTab, Action<IEnumerable<Tab>> sleep, Action<AgentRun> unmark,
+                                              Func<string?, string, CancellationToken, Task<bool>> ask)
     {
         var view = new SubAgentView { Name = def.Name, Task = task, Stop = CancellationTokenSource.CreateLinkedTokenSource(parent.Token) };
         Active.Add(view);
@@ -125,12 +151,14 @@ public static class SubAgents
             try
             {
                 view.State = "pracuje";
-                var tools = MainWindow.AgentTools.Where(t => def.Tools.Contains(t.Name)).ToList(); // only what its file names
+                // only what its file names, minus what your permissions switched off
+                var tools = MainWindow.AgentTools.Where(t => def.Tools.Contains(t.Name) && Permissions.Of(t.Name) != Permissions.Deny).ToList();
                 var run = new AgentRun(view.Stop)
                 {
                     MaxSteps = def.MaxSteps, MaxTokens = def.MaxTokens, AllowAdvisor = false,
                     Tools = [.. tools.Select(t => t.Name)],
-                    Run = parent.Run, Ask = q => parent.Ask($"[{def.Name}] {q}").WaitAsync(view.Stop.Token),
+                    Run = parent.Run, Ask = q => ask(null, $"[{def.Name}] {q}", view.Stop.Token),
+                    AskTool = (tool, q) => ask(tool, $"[{def.Name}] {q}", view.Stop.Token),
                     Step = s => { view.LastStep = s; parent.Step($"{def.Name}: {s}"); },
                 };
                 foreach (var h in parent.AllowedHosts) run.AllowedHosts.Add(h);

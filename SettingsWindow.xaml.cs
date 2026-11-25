@@ -251,6 +251,9 @@ public partial class SettingsWindow : Window
     void LoadAi()
     {
         var s = Settings.Current;
+        AiModel.Content ??= Znatch.Agents.ZntchConfig.ModelCard();
+        AiPermissions.Content ??= Znatch.Agents.ZntchConfig.PermissionsCard();
+        AiAgents.Content ??= Znatch.Agents.ZntchConfig.AgentsCard();
         AiBox.IsChecked = s.AiEnabled;
         AgentNameBox.Text = s.AgentName;
         LimitBox.Text = s.AgentDailyLimitUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
@@ -267,7 +270,7 @@ public partial class SettingsWindow : Window
         var s = Settings.Current;
         bool cdpBefore = s.CdpEnabled;
         s.AiEnabled = AiBox.IsChecked == true;
-        s.AgentName = AgentNameBox.Text.Trim() is { Length: > 0 } n ? n : "Asystent";
+        s.AgentName = AgentNameBox.Text.Trim() is { Length: > 0 } n ? n : "ZntchAI";
         if (double.TryParse(LimitBox.Text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lim))
             s.AgentDailyLimitUsd = Math.Clamp(lim, 0, 1000);
         s.CdpEnabled = CdpBox.IsChecked == true;
