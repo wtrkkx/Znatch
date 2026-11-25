@@ -244,8 +244,19 @@ public partial class MainWindow
         var asks = t.Tor ? [] : AsksFor(t, e.ContextMenuTarget); // a Tor page's content never goes to a normal-network AI
         var ais = asks.Count > 0 ? await AskTargets() : [];
         var menu = new ContextMenu { PlacementTarget = Frame, Placement = PlacementMode.Relative, HorizontalOffset = at.X, VerticalOffset = at.Y };
+        if (S.AiEnabled && !t.Private && !t.Tor && t.Url.StartsWith("http"))
+        {
+            var sel = e.ContextMenuTarget.HasSelection ? e.ContextMenuTarget.SelectionText : null;
+            var z = new MenuItem
+            {
+                Header = sel is { Length: > 1 } ? $"Zapytaj {S.AgentName} o zaznaczenie" : $"Zapytaj {S.AgentName} o tę stronę",
+                Icon = new Image { Source = ZntchLogoImage(), Width = 16, Height = 16 },
+            };
+            z.Click += (_, _) => AskZntch(t, sel is { Length: > 1 } ? sel : null);
+            menu.Items.Add(z);
+        }
         foreach (var (about, prompt) in asks) menu.Items.Add(AskItem(about, prompt, ais));
-        if (asks.Count > 0) menu.Items.Add(new Separator());
+        if (asks.Count > 0 || menu.Items.Count > 0) menu.Items.Add(new Separator());
         FillMenu(menu.Items, e.MenuItems, e);
         bool done = false;
         menu.Closed += (_, _) => Dispatcher.InvokeAsync(() => { if (!done) { done = true; deferral.Complete(); } });

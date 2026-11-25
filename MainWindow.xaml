@@ -991,9 +991,7 @@
                             AutomationProperties.Name="Rozszerzenia" />
                     <Button x:Name="SettingsBtn" Content="&#xE713;" Style="{StaticResource Ghost}" Click="OnSettingsClick"
                             AutomationProperties.Name="Ustawienia" />
-                    <!-- the assistant (only when it's on in Settings) and its global stop while it works -->
-                    <Button x:Name="AgentBtn" Content="&#xE99A;" Style="{StaticResource Ghost}" Click="OnAgentClick"
-                            AutomationProperties.Name="Asystent" Visibility="Collapsed" />
+                    <!-- ZntchAI's global stop while it works (ZntchAI itself is on the side rail) -->
                     <Button x:Name="AgentStop" Content="Stop" Style="{StaticResource Pill}" Click="OnAgentStop" Margin="4,0,0,0"
                             Background="#E5484D" Foreground="White" AutomationProperties.Name="Zatrzymaj asystenta" Visibility="Collapsed" />
                 </StackPanel>
@@ -1067,9 +1065,9 @@
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Height="40" Margin="14,0,4,0">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Content="&#xE72C;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelReload"
+                                <Button x:Name="PanelReloadBtn" Content="&#xE72C;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelReload"
                                         ToolTip="Odśwież" AutomationProperties.Name="Odśwież panel" />
-                                <Button Content="&#xE8A7;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelToTab"
+                                <Button x:Name="PanelTabBtn" Content="&#xE8A7;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelToTab"
                                         ToolTip="Otwórz w karcie" AutomationProperties.Name="Otwórz panel w karcie" />
                                 <Button x:Name="PanelCloseBtn" Content="&#xE711;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="11" Click="OnPanelClose" AutomationProperties.Name="Zamknij panel" />
                             </StackPanel>

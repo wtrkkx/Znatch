@@ -250,9 +250,12 @@ public partial class MainWindow
     void BuildRail()
     {
         var old = RailList.ItemsSource as List<RailItem>;
-        var items = Settings.Current.ActivePanels
+        // ZntchAI first, while it's on: a chat in the side panel like the other panels
+        var defs = S.AiEnabled && !Kiosk ? Settings.Current.ActivePanels.Prepend(ZntchPanel) : Settings.Current.ActivePanels;
+        var items = defs
             .Select(p => old?.FirstOrDefault(o => o.Def == p) ?? new RailItem(p) { Active = p.Name == _openPanel?.Def.Name }).ToList();
         foreach (var it in items) if (it.Def.Icon.Length > 0) it.Icon = it.Def.Logo; // follow the theme's text colour
+        foreach (var it in items) if (it.Def == ZntchPanel) it.Icon = ZntchLogoImage(); // the theme's accent
         RailList.ItemsSource = items;
         if (_openPanel != null) _openPanel = items.FirstOrDefault(i => i.Def.Name == _openPanel.Def.Name);
         // panels that were switched off give their memory back
@@ -282,7 +285,7 @@ public partial class MainWindow
 
     async void OpenPanel(RailItem item, string? navigateTo = null, string? send = null)
     {
-        if (send == null) Ai.Count(item.Def); // a question counts in AskAi already
+        if (send == null && item.Def != ZntchPanel) Ai.Count(item.Def); // a question counts in AskAi already
         else if (navigateTo != null) _panelAsk[item.Def.Name] = (navigateTo, send);
         bool wasClosed = _openPanel == null;
         if (_openPanel != null) _openPanel.Active = false;
@@ -304,6 +307,10 @@ public partial class MainWindow
             PanelHost.BeginAnimation(WidthProperty, new DoubleAnimation(Math.Clamp(Settings.Current.PanelWidth, 300, MaxPanelWidth()), TimeSpan.FromMilliseconds(260))
                 { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
+        bool zntch = item.Def == ZntchPanel;
+        PanelReloadBtn.Visibility = PanelTabBtn.Visibility = zntch ? Visibility.Collapsed : Visibility.Visible; // a chat has no page to reload
+        if (_zntch != null && !zntch) _zntch.Visibility = Visibility.Collapsed;
+        if (zntch) { ShowZntch(); return; }
 
         if (_panelViews.TryGetValue(item.Def.Name, out var have))
         {

@@ -17,20 +17,24 @@ public sealed class ZMark : Grid
     // path length in 64-space: 36 + √(36² + 38²) + 36 ≈ 124.35; WPF dashes count in stroke widths
     static readonly double Len = (36 + Math.Sqrt(36 * 36 + 38 * 38) + 36) / Stroke;
 
-    public static readonly Color[] Siri = [C("#FF6EC7"), C("#FFB86B"), C("#7AA2FF"), C("#B67CFF")];
-
     readonly Path _fill, _head;
     readonly Ellipse _ring;
     readonly RotateTransform _spin = new() { CenterX = 0.5, CenterY = 0.5 };
     readonly ScaleTransform _pop = new(1, 1, 32, 32);
     Storyboard? _loop;
 
-    static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+    // the theme's accent, a lighter and a deeper tone of it: everything ZntchAI draws follows the theme
+    public static Color Accent => Application.Current?.TryFindResource("ZAccent") is SolidColorBrush b ? b.Color : Colors.White;
+
+    static Color Mix(Color a, Color b, double t) => Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
     public static LinearGradientBrush Gradient(RotateTransform? spin = null)
     {
+        var a = Accent;
         var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1), RelativeTransform = spin };
-        for (int i = 0; i < Siri.Length; i++) g.GradientStops.Add(new GradientStop(Siri[i], i / (double)(Siri.Length - 1)));
+        g.GradientStops.Add(new GradientStop(Mix(a, Colors.White, 0.45), 0));
+        g.GradientStops.Add(new GradientStop(a, 0.5));
+        g.GradientStops.Add(new GradientStop(Mix(a, Colors.Black, 0.25), 1));
         return g;
     }
 
@@ -42,12 +46,12 @@ public sealed class ZMark : Grid
         {
             Data = Mark, Stroke = Gradient(_spin), StrokeThickness = Stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round, StrokeDashArray = [Len, Len + 1], StrokeDashOffset = Len,
-            Effect = new DropShadowEffect { Color = Siri[3], BlurRadius = 10, ShadowDepth = 0, Opacity = 0.7 },
+            Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 0, Opacity = 0.7 },
         };
         _head = new Path
         {
             Data = new EllipseGeometry(new Point(50, 13), 3.4, 3.4), Fill = Brushes.White, Opacity = 0,
-            Effect = new DropShadowEffect { Color = Siri[2], BlurRadius = 14, ShadowDepth = 0, Opacity = 1 },
+            Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 0, Opacity = 1 },
         };
         _ring = new Ellipse { Width = 64, Height = 64, Stroke = Gradient(), StrokeThickness = 1.4, Opacity = 0, RenderTransform = new ScaleTransform(0.55, 0.55, 32, 32) };
         canvas.Children.Add(_ring);
@@ -62,6 +66,11 @@ public sealed class ZMark : Grid
     public void Start()
     {
         Stop();
+        // the theme's colours of the moment
+        _fill.Stroke = Gradient(_spin);
+        _ring.Stroke = Gradient();
+        ((DropShadowEffect)_fill.Effect).Color = Accent;
+        ((DropShadowEffect)_head.Effect).Color = Accent;
         var draw = TimeSpan.FromMilliseconds(780);
         var ease = new KeySpline(0.65, 0, 0.35, 1);
         var dash = new DoubleAnimationUsingKeyFrames();
@@ -144,24 +153,46 @@ public sealed class ZntchLogo : Grid
         var canvas = new Canvas { Width = 64, Height = 64 };
         var z = new Path
         {
-            Data = Geometry.Parse("M50,13 H14 L50,51 H14"), Stroke = ZMark.Gradient(), StrokeThickness = 7,
+            Data = Geometry.Parse("M50,13 H14 L50,51 H14"), StrokeThickness = 7,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             RenderTransform = new TranslateTransform(-4, 3),
         };
+        z.SetResourceReference(Shape.StrokeProperty, "ZAccent"); // follows the theme
         canvas.Children.Add(z);
         foreach (var (x, y, size, secs) in new[] { (55.0, 9.0, 0.95, 1.7), (9.0, 55.0, 0.55, 2.3), (58.0, 34.0, 0.38, 1.3) })
         {
             var scale = new ScaleTransform(size, size);
             var star = new Path
             {
-                Data = Star, Fill = ZMark.Gradient(), RenderTransform = new TransformGroup { Children = { scale, new TranslateTransform(x, y) } },
-                Effect = new DropShadowEffect { Color = ZMark.Siri[3], BlurRadius = 6, ShadowDepth = 0, Opacity = 0.6 },
+                Data = Star, RenderTransform = new TransformGroup { Children = { scale, new TranslateTransform(x, y) } },
+                Effect = new DropShadowEffect { Color = ZMark.Accent, BlurRadius = 6, ShadowDepth = 0, Opacity = 0.6 },
             };
+            star.SetResourceReference(Shape.FillProperty, "ZAccent");
             canvas.Children.Add(star);
             _stars.Add((star, scale, secs));
         }
         Children.Add(new Viewbox { Child = canvas });
         IsHitTestVisible = false;
+    }
+
+    // the same logo as a picture, for the rail and menus (built in the theme's accent of the moment)
+    public static DrawingImage Image()
+    {
+        var accent = new SolidColorBrush(ZMark.Accent);
+        var g = new DrawingGroup();
+        g.Children.Add(new GeometryDrawing(null, new Pen(Brushes.Transparent, 0), new RectangleGeometry(new Rect(0, 0, 64, 64))));
+        g.Children.Add(new GeometryDrawing(null, new Pen(accent, 7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round },
+            Geometry.Combine(Geometry.Parse("M50,13 H14 L50,51 H14"), Geometry.Empty, GeometryCombineMode.Union, new TranslateTransform(-4, 3))) { });
+        g.Children[1] = new GeometryDrawing(null, ((GeometryDrawing)g.Children[1]).Pen, new PathGeometry { Figures = PathFigureCollection.Parse("M46,16 H10 L46,54 H10") });
+        foreach (var (x, y, size) in new[] { (55.0, 9.0, 0.95), (9.0, 55.0, 0.55), (58.0, 34.0, 0.38) })
+        {
+            var star = Star.Clone();
+            star.Transform = new TransformGroup { Children = { new ScaleTransform(size, size), new TranslateTransform(x, y) } };
+            g.Children.Add(new GeometryDrawing(accent, null, star));
+        }
+        var img = new DrawingImage(g);
+        img.Freeze();
+        return img;
     }
 
     public void Twinkle(bool on)

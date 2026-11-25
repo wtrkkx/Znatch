@@ -16,7 +16,7 @@ public sealed record ChatLine(string Who, string Text)
 
 public sealed record Chat(string Id, string Title, DateTime At, List<ChatLine> Lines);
 
-// Where a question goes: the orb or the chat panel, whichever you're looking at.
+// Where a question goes: the chat in the side panel.
 public interface IAskSurface
 {
     bool CanAsk { get; }
@@ -25,7 +25,7 @@ public interface IAskSurface
     void CancelAsk();
 }
 
-// ZntchAI's conversation, shared by the orb and the chat panel: lines, sending, stop, history, its hidden tab.
+// ZntchAI's conversation: lines, sending, stop, history, its hidden tab. The chat in the side panel shows it.
 // Nothing here is touched while the assistant is off; the Claude SDK loads with the first message.
 public static class ZntchBrain
 {
@@ -42,6 +42,13 @@ public static class ZntchBrain
     static readonly SemaphoreSlim AskOne = new(1); // parallel agents ask one after another
 
     public static bool Running => _stopper != null;
+    public static DateTime Started { get; private set; }
+
+    // like Claude Code's permission modes: Default asks as set; Auto lets the tools you set to "Pytaj" through;
+    // Bypass answers every question with yes (paying and sending too). Bypass lasts until Znatch closes.
+    public enum Modes { Default, Auto, Bypass }
+    public static Modes Mode { get; set; } = Modes.Default;
+    public static string ModeName(Modes m) => m switch { Modes.Auto => "Auto", Modes.Bypass => "Bypass", _ => "Domyślne" };
     public static string Name => Settings.Current.AgentName;
     public static Tab? Home => _home is { Closing: false } h ? h : null;
 
@@ -63,8 +70,8 @@ public static class ZntchBrain
     public static string CostText => $"Dziś {Usage.Today():0.000} $ z {Settings.Current.AgentDailyLimitUsd:0.00} $ · {Models.Of(Settings.Current.AgentModel).Label}" +
                                      (Settings.Current.AgentPlanner.Length > 0 ? " · plan: Opus" : "");
 
-    // sends a request; agent: a sub-agent's name (scheduled jobs)
-    public static async Task Send(string text, string? agent = null)
+    // sends a request; agent: a sub-agent's name (scheduled jobs); context: what it's about (a tab, a selection), for the model only
+    public static async Task Send(string text, string? agent = null, string? context = null)
     {
         text = text.Trim();
         if (text.Length == 0 || Running || !Settings.Current.AiEnabled || _main is not { } main) return;
@@ -73,12 +80,14 @@ public static class ZntchBrain
         Add("ty", text);
         if (_chat.Title == "Nowa rozmowa") _chat = _chat with { Title = text.Length > 40 ? text[..40] + "…" : text };
         _stopper = new CancellationTokenSource();
+        Started = DateTime.Now;
         Changed?.Invoke();
         main.AgentRunning(true);
         AgentRun? run = null;
         try
         {
             if (agent != null) text = $"Zleć to agentowi {agent} (delegate): {text}";
+            if (context != null) text = $"{text}\n\n{context}";
             run = new AgentRun(_stopper)
             {
                 OwnTab = true,
@@ -136,7 +145,8 @@ public static class ZntchBrain
         else if (Lines.LastOrDefault(l => l.TabId == tabId)?.Url is { } url) _main?.OpenLink(url);
     }
 
-    public static void Peek(string url) => _main?.PeekLink(url);
+    public static Action<string>? Preview; // set by the chat: links open inside it
+    public static void Peek(string url) { if (Preview != null) Preview(url); else _main?.PeekLink(url); }
     public static void OpenLink(string url) => _main?.OpenLink(url);
 
     static AgentLoop Loop(string key)
@@ -214,6 +224,11 @@ public static class ZntchBrain
     {
         var stop = _stopper;
         if (stop is not { IsCancellationRequested: false } || own.IsCancellationRequested) return false; // after Stop: no new questions
+        if (Mode == Modes.Bypass || (Mode == Modes.Auto && tool != null))
+        {
+            Add("krok", $"zgoda ({ModeName(Mode)}): {question.Split('\n')[0]}");
+            return true;
+        }
         using var both = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, own);
         try { await AskOne.WaitAsync(both.Token); }
         catch (OperationCanceledException) { return false; }

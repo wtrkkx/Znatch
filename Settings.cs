@@ -110,7 +110,6 @@ public sealed class Settings
     public string AgentModel { get; set; } = "claude-haiku-5-5"; // the model doing the steps
     public string AgentPlanner { get; set; } = "claude-opus-5-5"; // advisor for planning; "" = none
     public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing = allow)
-    public bool ShowOrb { get; set; } = true; // the ZntchAI orb in the corner (only with the assistant on)
     public double StripWidth { get; set; } // tab sidebar width dragged by hand; 0 = automatic
     public double AgentDailyLimitUsd { get; set; } = 1.0;
     public bool AgentSeen { get; set; }

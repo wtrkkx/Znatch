@@ -30,7 +30,7 @@ public static class ChatRender
     {
         if (line.IsStep)
         {
-            var step = new TextBlock { Text = "→ " + line.Text, FontSize = 11.5, Opacity = 0.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 1, 4, 1) };
+            var step = new TextBlock { Text = line.Text.StartsWith("zgoda (") ? line.Text : Human(line.Text), FontSize = 12, Opacity = 0.62, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 2), ToolTip = line.Text };
             step.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
             return step;
         }
@@ -42,20 +42,121 @@ public static class ChatRender
             Padding = new Thickness(0), IsTabStop = false, Cursor = Cursors.Arrow,
         };
         box.SetResourceReference(Control.ForegroundProperty, "ZText");
-        var bubble = new Border { CornerRadius = new CornerRadius(14), Padding = line.Mine ? new Thickness(12, 7, 12, 7) : new Thickness(2, 4, 2, 4), Child = box };
+        var bubble = new Border { CornerRadius = new CornerRadius(16), Padding = line.Mine ? new Thickness(13, 8, 13, 8) : new Thickness(2, 4, 2, 4), Child = box };
         if (line.Mine)
         {
+            // your message on coloured glass: the theme's accent, see-through, a light edge on top
             bubble.HorizontalAlignment = HorizontalAlignment.Right;
             bubble.MaxWidth = 300;
-            bubble.SetResourceReference(Border.BackgroundProperty, "ZCard");
+            bubble.Background = Glass();
+            bubble.BorderBrush = Edge();
+            bubble.BorderThickness = new Thickness(1);
         }
         var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
         stack.Children.Add(bubble);
         if (!line.Mine)
+        {
             foreach (var u in urls.Distinct().Take(3)) // the first three links get a card
                 stack.Children.Add(Embed(u));
+            stack.Children.Add(CopyButton(line.Text));
+        }
         return stack;
     }
+
+    // liquid glass in the theme's colour: the accent at low alpha, lighter at the top
+    public static Brush Glass()
+    {
+        var a = ZMark.Accent;
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x5C, a.R, a.G, a.B), 0));
+        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x2E, a.R, a.G, a.B), 1));
+        g.Freeze();
+        return g;
+    }
+
+    static Brush Edge()
+    {
+        var a = ZMark.Accent;
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x99, 255, 255, 255), 0));
+        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x55, a.R, a.G, a.B), 1));
+        g.Freeze();
+        return g;
+    }
+
+    // one click: the whole answer on the clipboard (plain text, as written)
+    static FrameworkElement CopyButton(string text)
+    {
+        var icon = new TextBlock { Text = "\uE8C8", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        icon.SetResourceReference(TextBlock.FontFamilyProperty, "Icons");
+        var label = new TextBlock { Text = "Kopiuj", FontSize = 11.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, label } };
+        var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 3, 9, 3), Child = row, Background = Brushes.Transparent, Opacity = 0.6 };
+        foreach (var t in new[] { icon, label }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        var b = new Button { Content = face, Cursor = Cursors.Hand, Focusable = false, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Kopiuj odpowiedź", Margin = new Thickness(-6, 0, 0, 0) };
+        b.Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
+        b.MouseEnter += (_, _) => { face.SetResourceReference(Border.BackgroundProperty, "ZHover"); face.Opacity = 1; };
+        b.MouseLeave += (_, _) => { face.Background = Brushes.Transparent; face.Opacity = 0.6; };
+        b.Click += async (_, _) =>
+        {
+            try { Clipboard.SetText(text); }
+            catch (System.Runtime.InteropServices.COMException) { return; } // the clipboard is busy: nothing changes
+            icon.Text = "\uE73E";
+            label.Text = "Skopiowano";
+            await Task.Delay(1500);
+            icon.Text = "\uE8C8";
+            label.Text = "Kopiuj";
+        };
+        System.Windows.Automation.AutomationProperties.SetName(b, "Kopiuj odpowiedź");
+        return b;
+    }
+
+    // ---------- steps in words: "badacz: open_tab {"url":"https://groq.com/pricing"}" → "badacz · Otwiera groq.com/pricing" ----------
+
+    public static string Human(string step)
+    {
+        var m = Regex.Match(step, @"^(?:(?<who>[^:{}\s]+):\s)?(?<tool>[a-z_]+)\s*(?<args>.*)$", RegexOptions.Singleline);
+        if (!m.Success) return step;
+        string args = m.Groups["args"].Value, who = m.Groups["who"].Value;
+        static string U(string v) { try { return Regex.Unescape(v); } catch (ArgumentException) { return v; } } // a cut-off escape stays as it is
+        string Arg(string name) => Regex.Match(args, "\"" + name + "\"\\s*:\\s*(?:\"(?<v>[^\"]*)\"?|(?<v>-?\\d+))") is { Success: true } a ? U(a.Groups["v"].Value) : "";
+        string Url(string u) => u.Length > 0 ? Short(u) : "stronę";
+        var text = m.Groups["tool"].Value switch
+        {
+            "open_tab" => $"Otwiera {Url(Arg("url"))}",
+            "read_page" => "Czyta stronę",
+            "screenshot" => "Robi zrzut strony",
+            "click" => $"Klika element {Arg("ref")}",
+            "type" => $"Wpisuje „{Trim(Arg("text"), 30)}”",
+            "scroll" => "Przewija",
+            "wait_for" => Arg("text") is { Length: > 0 } w ? $"Czeka na „{Trim(w, 30)}”" : "Czeka chwilę",
+            "run_js" => "Uruchamia kod na stronie",
+            "list_tabs" => "Patrzy na karty",
+            "close_tab" => "Zamyka kartę",
+            "switch_tab" => "Przełącza kartę",
+            "group_tabs" => $"Grupuje karty „{Arg("name")}”",
+            "split_view" => "Dzieli widok",
+            "pin_tab" => "Przypina kartę",
+            "search_history" => $"Szuka w historii „{Trim(Arg("query"), 30)}”",
+            "list_bookmarks" => "Przegląda zakładki",
+            "add_bookmark" => "Dodaje zakładkę",
+            "list_spaces" => "Patrzy na przestrzenie",
+            "switch_space" => "Zmienia przestrzeń",
+            "list_downloads" => "Przegląda pobrane",
+            "read_memory" => "Czyta pamięć",
+            "write_memory" => "Zapisuje w pamięci",
+            "run_skill" => $"Używa umiejętności {Arg("name")}",
+            "schedule_task" => "Planuje zadanie",
+            "list_tasks" => "Patrzy na zadania",
+            "cancel_task" => "Usuwa zadanie",
+            "delegate" => $"Zleca agentowi {Arg("agent")}: {Trim(Arg("task"), 50)}",
+            "create_agent" => $"Tworzy agenta {Arg("name")}",
+            _ => step,
+        };
+        return who.Length > 0 ? $"{who} · {text}" : text;
+    }
+
+    static string Trim(string s, int n) => s.Length > n ? s[..n] + "…" : s;
 
     // ---------- light Markdown ----------
 

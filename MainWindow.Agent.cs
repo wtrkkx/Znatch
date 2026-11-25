@@ -87,9 +87,20 @@ public partial class MainWindow
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var u)) return false;
         if (u.Scheme == "about") return true;
         if (u.Scheme is not ("http" or "https")) return false;
-        if (run.AllowedHosts.Contains(Bare(u.Host))) return true;
+        if (Allowed(run, u.Host)) return true;
         run.Blocked = Bare(u.Host);
         return false;
+    }
+
+    // cookie-consent pages that big sites send you through first (nothing to read or click there for the agent)
+    static readonly HashSet<string> Consent = new(StringComparer.OrdinalIgnoreCase) { "consent.google.com", "consent.youtube.com" };
+
+    // the host itself or one of its subdomains (groq.com → console.groq.com); never a neighbour on a shared host
+    // (alice.github.io doesn't let in attacker.github.io) or an address that only ends the same way
+    internal static bool Allowed(AgentRun run, string host)
+    {
+        host = Bare(host).TrimEnd('.');
+        return Consent.Contains(host) || run.AllowedHosts.Any(h => host.Equals(h, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase));
     }
 
     // runs on the UI thread; every tool returns text the model reads
@@ -319,7 +330,7 @@ public partial class MainWindow
     static async Task<bool> AllowHost(AgentRun run, string host)
     {
         host = Bare(host);
-        if (run.AllowedHosts.Contains(host)) return true;
+        if (Allowed(run, host)) return true;
         if (!await run.Ask($"Wejść na nową stronę: {host}?")) return false;
         run.AllowedHosts.Add(host);
         return true;
@@ -391,7 +402,7 @@ public partial class MainWindow
         _schedule.Tick += (_, _) =>
         {
             if (!S.AiEnabled) { _schedule?.Stop(); _schedule = null; return; }
-            if (Schedule.Due().FirstOrDefault() is { } j) AgentHost.RunScheduled(this, j); // one per tick; the rest wait their turn
+            if (Schedule.Due().FirstOrDefault() is { } j) RunScheduled(j); // one per tick; the rest wait their turn
         };
         _schedule.Start();
     }
@@ -400,26 +411,55 @@ public partial class MainWindow
 
     void UpdateAgentButton()
     {
-        AgentBtn.Visibility = S.AiEnabled ? Visibility.Visible : Visibility.Collapsed;
-        AgentBtn.ToolTip = $"{S.AgentName} ({Commands.KeyOf("assistant")})";
         AgentSettingsChanged ??= UpdateAgentButton;
-        if (S.AiEnabled)
-        {
-            StartScheduleTimer();
-            if (S.ShowOrb && !Kiosk) ShowOrb(); else if (_orbShown) HideOrb();
-            return;
-        }
-        // switched off while it works: it stops, and its windows close
-        if (_orbShown || CloseAgent != null || AgentStop.Visibility == Visibility.Visible) StopAgent();
-        if (_orbShown) HideOrb();
-        CloseAgent?.Invoke();
+        BuildRail(); // ZntchAI is on the rail only while it's on
+        if (S.AiEnabled) { StartScheduleTimer(); return; }
+        // switched off while it works: it stops, and its chat goes away
+        if (_zntch != null || AgentStop.Visibility == Visibility.Visible) StopAgent();
+        if (_zntch != null) DropZntch();
     }
 
-    // the orb and the conversation live in their own types: touched only with the assistant on
-    bool _orbShown;
-    void ShowOrb() { ZntchOrb.ShowFor(this); _orbShown = true; }
-    void HideOrb() { ZntchOrb.CloseOrb(); _orbShown = false; }
+    // ---------- ZntchAI in the side panel (its types are touched only with the assistant on) ----------
+
+    internal static readonly PanelDef ZntchPanel = new("ZntchAI", "https://zntchai.invalid/", "Z", "AI");
+    ZntchChat? _zntch;
+
     static void StopAgent() => ZntchBrain.Stop();
+
+    void ShowZntch()
+    {
+        _zntch ??= new ZntchChat(this);
+        if (!PanelView.Children.Contains(_zntch)) PanelView.Children.Add(_zntch);
+        _zntch.Visibility = Visibility.Visible;
+    }
+
+    void DropZntch()
+    {
+        if (_openPanel?.Def == ZntchPanel) ClosePanel();
+        _zntch!.Detach();
+        PanelView.Children.Remove(_zntch);
+        _zntch = null;
+    }
+
+    // opens the side panel on ZntchAI (or leaves it open) and returns the chat
+    internal ZntchChat OpenZntchPanel()
+    {
+        if (_openPanel?.Def != ZntchPanel && ((List<RailItem>?)RailList.ItemsSource)?.FirstOrDefault(i => i.Def == ZntchPanel) is { } item) OpenPanel(item);
+        ShowZntch();
+        return _zntch!;
+    }
+
+    // right-click → "Zapytaj ZntchAI o tę stronę / o zaznaczenie"
+    internal void AskZntch(Tab t, string? selection) => OpenZntchPanel().SetAbout(t, selection);
+
+    void RunScheduled(Schedule.Job job)
+    {
+        ZntchBrain.Attach(this);
+        if (ZntchBrain.Running) return; // busy: the job isn't stamped, so it runs on a later tick
+        OpenZntchPanel(); // someone has to be able to answer its questions
+        Schedule.Started(job.Id);
+        _ = ZntchBrain.Send(job.Prompt, job.Agent);
+    }
 
     // the settings card (model, orb) tells the window to re-check what to show
     internal static Action? AgentSettingsChanged;
@@ -427,18 +467,37 @@ public partial class MainWindow
 
     internal void OpenAiSettings() => OpenSettings("ai");
 
+    static System.Windows.Media.ImageSource ZntchLogoImage() => ZntchLogo.Image();
+
+    // the chat's own preview: a small page inside it, in this space's profile; links in it stay in it
+    internal async Task InitPreview(Microsoft.Web.WebView2.Wpf.WebView2 wv, string url)
+    {
+        _env ??= CreateEnv();
+        var env = await _env;
+        var o = env.CreateCoreWebView2ControllerOptions();
+        if (CurrentSpace.Incognito) { o.IsInPrivateModeEnabled = true; o.ProfileName = "incognito"; } // like its private tabs
+        else if (CurrentSpace.ProfileName is { } p) o.ProfileName = p;
+        try { await wv.EnsureCoreWebView2Async(env, o); }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return; } // closed meanwhile
+        var core = wv.CoreWebView2;
+        core.Profile.PreferredColorScheme = App.Scheme;
+        core.NewWindowRequested += (_, e) => { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } };
+        try { core.Navigate(url); } catch (ArgumentException) { }
+    }
+
+    internal string SpaceId => _space;
+
+    // the page on screen, when ZntchAI may read it (not private, not Tor)
+    internal Tab? ActiveTabForAi() => _active is { Private: false, Tor: false, IsStart: false } t ? t : null;
+
     void ToggleAgent()
     {
         if (!S.AiEnabled) { OpenSettings("ai"); return; } // off: open the place to switch it on
-        AgentHost.Toggle(this);
+        if (_openPanel?.Def == ZntchPanel) ClosePanel(); else OpenZntchPanel();
     }
 
-    void OnAgentClick(object sender, RoutedEventArgs e) => ToggleAgent();
+    void OnAgentStop(object sender, RoutedEventArgs e) => StopAgent();
 
-    void OnAgentStop(object sender, RoutedEventArgs e) => AgentHost.StopAll();
-
-    // set by the assistant window while it's open (a delegate, so this file never loads the window's type)
-    internal static Action? CloseAgent;
 
     internal void AgentRunning(bool on) => AgentStop.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
 

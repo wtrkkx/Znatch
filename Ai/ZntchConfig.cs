@@ -52,7 +52,7 @@ public static class ZntchConfig
         return b;
     }
 
-    // model, planner and the orb
+    // model and planner
     public static FrameworkElement ModelCard()
     {
         var s = Settings.Current;
@@ -74,14 +74,10 @@ public static class ZntchConfig
             s.Save();
             ZntchBrain.ForgetLoop();
         };
-        var orb = new CheckBox { Content = "Kulka ZntchAI w rogu przeglądarki", IsChecked = s.ShowOrb, Margin = new Thickness(0, 12, 0, 0) };
-        orb.SetResourceReference(FrameworkElement.StyleProperty, "Switch");
-        orb.Click += (_, _) => { s.ShowOrb = orb.IsChecked == true; s.Save(); MainWindow.AgentSettingsChanged?.Invoke(); };
         stack.Children.Add(Muted("Model, który wykonuje kroki (cena za milion tokenów: wejście / wyjście)"));
         stack.Children.Add(model);
         stack.Children.Add(Muted("Planista: mocniejszy model, którego ZntchAI pyta o plan przy trudnych zadaniach", 12));
         stack.Children.Add(planner);
-        stack.Children.Add(orb);
         return Card(stack);
     }
 

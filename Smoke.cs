@@ -439,9 +439,11 @@ public partial class MainWindow
 
             // ---------- phase 3: the assistant's tools (no API calls) and its safety rules ----------
             Check("assistant off: the Claude SDK isn't loaded", !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
-            Check("assistant off: no button", !AgentBtn.IsVisible);
-            S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(500);
-            Check("assistant on, orb shown: still no Claude SDK until the first message", Znatch.Agents.ZntchOrb.Current != null && !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
+            Check("assistant off: not on the side rail", ((List<RailItem>)RailList.ItemsSource).All(i => i.Def != ZntchPanel));
+            S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(300);
+            ToggleAgent(); await Task.Delay(800);
+            Check("assistant on, chat open: still no Claude SDK until the first message", _zntch is { IsVisible: true } && !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
+            ToggleAgent(); await Task.Delay(300);
             S.AiEnabled = false; UpdateAgentButton(); await Task.Delay(300);
             var asked = new List<string>();
             var run = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = q => { asked.Add(q); return Task.FromResult(false); } };
@@ -489,20 +491,17 @@ public partial class MainWindow
             var skill = await RunAgentTool("run_skill", J("{\"name\":\"streszczenie\"}"), run);
             Check("a skill loads only when run", skill.Text.Contains("read_page") && !skill.Error);
             Check("still no SDK after using the tools", !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
+            var hostRun = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false) };
+            foreach (var h in new[] { "groq.com", "alice.github.io", "192.168.0.1" }) hostRun.AllowedHosts.Add(h);
+            Check("a subdomain counts as the same site, a neighbour on a shared host or IP doesn't",
+                  Allowed(hostRun, "console.groq.com") && !Allowed(hostRun, "attacker.github.io") && !Allowed(hostRun, "10.10.0.1") && !Allowed(hostRun, "evilgroq.com"));
             Check("no www. trick: pwww.aypal.com is not paypal.com", Bare("pwww.aypal.com") == "pwww.aypal.com" && Bare("www.paypal.com") == "paypal.com");
             var navBlocked = !AgentMayGo(t, "https://evil.example/") && run.Blocked == "evil.example" && AgentMayGo(t, "https://example.com/x");
             Check("a page the agent works in can't go to a site without a yes (redirects, scripts)", navBlocked);
             Unmark(run);
             Check("after the run the tab is yours again", !t.AgentControlled && AgentMayGo(t, "https://evil.example/"));
             await t.View!.CoreWebView2.ExecuteScriptAsync("location.reload()"); await Task.Delay(1500);
-            S.AiEnabled = true; UpdateAgentButton();
-            ToggleAgent(); await Task.Delay(800);
-            var agentWin = OwnedWindows.OfType<Znatch.Agents.AgentHost>().FirstOrDefault();
-            Check("assistant on: button, and its window opens docked at the right", AgentBtn.IsVisible && agentWin is { IsVisible: true } && agentWin.Left > Left + Width / 2);
-            if (agentWin != null) { ShotOf(agentWin, "ui-assistant.png"); }
             Check("API replies (text, advisor, tool call) go back unchanged", Znatch.Agents.AgentLoop.EchoCheck());
-            ToggleAgent(); await Task.Delay(300);
-            S.AiEnabled = false; UpdateAgentButton();
 
             // ---------- phase 4: sub-agents ----------
             var defs = Znatch.Agents.AgentDefs.All();
@@ -602,26 +601,40 @@ public partial class MainWindow
             Znatch.Agents.AgentDefs.Delete("tester-cen");
             Check("and deleted", Znatch.Agents.AgentDefs.Find("tester-cen") == null);
 
-            S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(800);
-            var orb = Znatch.Agents.ZntchOrb.Current;
-            Check("assistant on: the ZntchAI orb shows in the corner", orb is { IsVisible: true } && orb.Left > Left + Width / 2);
+            S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(300);
+            var zRail = (List<RailItem>)RailList.ItemsSource;
+            Check("assistant on: ZntchAI is first on the side rail, with its logo", zRail.Count > 0 && zRail[0].Def == ZntchPanel && zRail[0].Icon != null);
+            AskZntch(t, null); await Task.Delay(900);
+            Check("right-click 'Zapytaj ZntchAI o tę stronę' opens the chat in the side panel about this tab",
+                  _openPanel?.Def == ZntchPanel && _zntch is { IsVisible: true } && _zntch.About?.Contains(t.Id) == true && !PanelReloadBtn.IsVisible);
+            _zntch!.SetAbout(null, null);
             Znatch.Agents.ZntchBrain.Add("ty", "Znajdź mi coś o Discordzie");
+            Znatch.Agents.ZntchBrain.Add("krok", "badacz: open_tab {\"url\":\"https://groq.com/pricing\"}");
+            Znatch.Agents.ZntchBrain.Add("krok", "read_page {}");
             Znatch.Agents.ZntchBrain.Add(S.AgentName, "**Discord** to komunikator. Więcej: [discord.com](https://discord.com) albo [przykład](https://example.com/).");
-            orb!.Unfold(); await Task.Delay(1500);
-            ShotOf(orb, "ui-orb.png");
-            ToggleAgent(); await Task.Delay(1200);
-            var panel = OwnedWindows.OfType<Znatch.Agents.AgentHost>().FirstOrDefault();
-            Check("the chat panel opens (Zen card) with the same conversation", panel is { IsVisible: true } && Znatch.Agents.ZntchBrain.Lines.Count >= 2);
-            if (panel != null) ShotOf(panel, "ui-zntch-chat.png");
-            ToggleAgent(); await Task.Delay(300);
-            orb.Fold();
+            await Task.Delay(2500);
+            Shot("ui-zntch-panel.png");
+            Check("steps show as one block, in words", Znatch.Agents.ChatRender.Human("badacz: open_tab {\"url\":\"https://groq.com/pricing\"}") == "badacz · Otwiera groq.com/pricing"
+                  && Znatch.Agents.ChatRender.Human("read_page {}") == "Czyta stronę");
+            var copyBtn = FindChild<Button>(_zntch, b => (b.ToolTip as string) == "Kopiuj odpowiedź");
+            Check("an answer has a copy button", copyBtn != null);
+            var pasted = string.Join("\n", Enumerable.Range(1, 60).Select(i => $"* reklamy{i}.example.com"));
+            if (TryClipboard(() => Clipboard.SetText(pasted))) { _zntch.Input.Clear(); _zntch.Input.Paste(); }
+            Check($"a long pasted list comes in whole ({_zntch.Input.Text.Length} of {pasted.Length} chars)", _zntch.Input.Text.Replace("\r", "") == pasted);
+            _zntch.Input.Clear();
+            Znatch.Agents.ZntchBrain.Peek("https://example.com/?preview");
+            await Until(() => _zntch.PreviewUrl?.Contains("preview") == true, 8000); await Task.Delay(800);
+            Check("a link opens in a preview inside the chat (not a window over the page)", _zntch.PreviewUrl?.Contains("preview") == true && _peek == null);
+            Shot("ui-zntch-preview.png");
+            _zntch.ClosePreview();
+            Znatch.Agents.ZntchBrain.Mode = Znatch.Agents.ZntchBrain.Modes.Bypass;
+            Check("permission mode on the chat's bar (Bypass skips every question)", Znatch.Agents.ZntchBrain.Mode == Znatch.Agents.ZntchBrain.Modes.Bypass);
+            Znatch.Agents.ZntchBrain.Mode = Znatch.Agents.ZntchBrain.Modes.Default;
             Znatch.Agents.ZntchBrain.NewChat();
+            ToggleAgent(); await Task.Delay(300);
             Check("the request JSON leaves 'thinking' out for models that can't turn it off", Znatch.Agents.AgentLoop.ThinkingCheck());
-            S.ShowOrb = false; UpdateAgentButton(); await Task.Delay(300);
-            Check("the orb can be switched off", Znatch.Agents.ZntchOrb.Current == null);
-            S.ShowOrb = true;
             S.AiEnabled = false; UpdateAgentButton(); await Task.Delay(300);
-            Check("assistant off: orb gone", Znatch.Agents.ZntchOrb.Current == null);
+            Check("assistant off: off the rail, chat gone", _zntch == null && ((List<RailItem>)RailList.ItemsSource).All(i => i.Def != ZntchPanel));
 
             S.StripWidth = 360; FitStrip(); await Task.Delay(200);
             Check($"the sidebar keeps a width you dragged ({Strip.Width})", Strip.Width == 360 && StripGrip.IsVisible);
@@ -1132,6 +1145,17 @@ public partial class MainWindow
         System.Windows.Documents.List l => l.ListItems.SelectMany(i => i.Blocks).SelectMany(Inlines),
         _ => [],
     };
+
+    static T? FindChild<T>(DependencyObject root, Func<T, bool> match) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = VisualTreeHelper.GetChild(root, i);
+            if (c is T t && match(t)) return t;
+            if (FindChild(c, match) is { } found) return found;
+        }
+        return null;
+    }
 
     static string LinkText(System.Windows.Documents.Hyperlink h) => string.Concat(h.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
 
