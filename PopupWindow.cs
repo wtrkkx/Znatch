@@ -68,6 +68,8 @@ public sealed class PopupWindow : FloatingCard
                 Follow(core, "Logowanie…");
                 core.WindowCloseRequested += (_, _) => CloseAnimated(); // the site finished signing in
                 core.NewWindowRequested += (_, n) => n.Handled = true;   // no pop-ups from the pop-up
+                await PageShield.Attach(core, e, inPrivate); // the same protection as the tab it came from
+                if (IsClosing) return;
                 req.NewWindow = core;
             }
             catch (Exception) { Close(); return; } // the opener went away meanwhile

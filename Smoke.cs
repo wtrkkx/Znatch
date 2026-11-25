@@ -1088,6 +1088,21 @@ public partial class MainWindow
                   blockedN == totalN && score.GetProperty("sa").GetBoolean() && score.GetProperty("sp").GetBoolean() && score.GetProperty("stat").GetBoolean() && score.GetProperty("dyn").GetBoolean());
             Close(adt);
 
+            // the same test in a link preview (peek): previews get the tabs' protection too
+            _peek?.Close(); await Task.Delay(300);
+            Peek("https://adblock.turtlecute.org/");
+            await Until(() => _peek?.Core is { } pc && pc.Source.Contains("turtlecute"), 30000); await Task.Delay(5000);
+            var pr = await _peek!.Core!.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                System.Text.Json.JsonSerializer.Serialize(new { expression = measure, awaitPromise = true, returnByValue = true }));
+            var pv = System.Text.Json.JsonDocument.Parse(pr).RootElement.GetProperty("result").GetProperty("value").GetString() ?? "{}";
+            var ps = System.Text.Json.JsonDocument.Parse(pv).RootElement;
+            int pBlocked = ps.GetProperty("blocked").GetInt32(), pTotal = ps.GetProperty("total").GetInt32();
+            log.Add($"INFO turtlecute in peek: {pBlocked}/{pTotal}; not blocked: {ps.GetProperty("missed")}");
+            Check($"ad block test in a link preview too ({pBlocked}/{pTotal})", pBlocked == pTotal);
+            var peekGpc = await _peek.Core!.ExecuteScriptAsync("navigator.globalPrivacyControl === true");
+            Check("a link preview tells sites not to track (GPC)", peekGpc == "true");
+            _peek.Close(); await Task.Delay(400);
+
             // signing in still works with all of it on: the login forms come up, nothing they need is blocked
             foreach (var (url, field) in new[] { ("https://accounts.google.com/signin", "input[type=email],#identifierId"),
                                                  ("https://login.microsoftonline.com/", "input[type=email]"),

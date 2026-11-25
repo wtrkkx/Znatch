@@ -48,6 +48,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // previews, pop-ups, panels and the AI card ask the browser's per-site switches, like the tabs do
+        PageShield.AdsOn = (host, priv) => S.AdBlock && !(priv ? _privAdsOff : S.AdBlockOff).Contains(host);
+        PageShield.TrackOn = (host, priv) => S.AntiTracking && !(priv ? _privTrackingOff : S.TrackingOff).Contains(host);
         BuildCards();
         PinnedList.ItemsSource = Live(pinned: true);
         TabsList.ItemsSource = Live(pinned: false);
@@ -646,43 +649,21 @@ public partial class MainWindow : Window
     void Filter(Tab t, CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
     {
         bool ads = BlocksAds(t), track = Tracks(t);
-        if (track)
-        {
-            // "do not track" and Global Privacy Control ("do not sell or share") on every request
-            try { e.Request.Headers.SetHeader("Sec-GPC", "1"); e.Request.Headers.SetHeader("DNT", "1"); }
-            catch (Exception ex) when (ex is COMException or ArgumentException) { }
-        }
+        if (track) PageShield.Mark(e);
         if (!ads && !track) return;
         if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u)) return;
-        var kind = AdBlock.Classify(u.Host);
-        // ad scripts by file name (ads.js, pagead.js…), on any site where ads are blocked
-        if (kind == AdBlock.Kind.None && ads && e.ResourceContext == CoreWebView2WebResourceContext.Script && AdBlock.IsAdScript(u)) kind = AdBlock.Kind.Ad;
-        else if (kind == AdBlock.Kind.None || (kind == AdBlock.Kind.Ad ? !ads : !track)) return;
-        else if (u.Host == t.NavHost || AdBlock.Blocks(t.Host)) return; // the page itself, or a listed site visited on purpose
-        e.Response = Blocked(env, e.ResourceContext);
+        var kind = PageShield.Judge(u, e.ResourceContext, t.Host, t.NavHost, ads, track);
+        if (kind == AdBlock.Kind.None) return;
+        e.Response = PageShield.Blocked(env, e.ResourceContext);
         if (kind == AdBlock.Kind.Ad) t.BlockedAds++; else t.BlockedTrackers++;
         if (t == _active) UpdateShield();
     }
 
-    // a blocked request fails for the page, as with a real ad blocker: a redirect to a non-web address is a
-    // network error for fetch, XHR, scripts and images (a 403 would still count as an answer). A frame gets an
-    // empty 403 page instead of an error page.
-    static CoreWebView2WebResourceResponse Blocked(CoreWebView2Environment env, CoreWebView2WebResourceContext kind) =>
-        kind == CoreWebView2WebResourceContext.Document
-            ? env.CreateWebResourceResponse(null, 403, "Blocked", "")
-            : env.CreateWebResourceResponse(null, 307, "Blocked", "Location: about:blank#zn-blocked");
-
     // the generic ad-hiding styles: on while ads are blocked on the site being opened, off where you allowed ads
     async void UpdateCosmetic(Tab t, CoreWebView2 c, string? url = null)
     {
-        var host = url != null && Uri.TryCreate(url, UriKind.Absolute, out var u) ? (u.Host.StartsWith("www.") ? u.Host[4..] : u.Host) : t.Host;
-        bool want = S.AdBlock && !(t.Private ? _privAdsOff : S.AdBlockOff).Contains(host);
-        try
-        {
-            if (want && t.CosmeticScript == null) t.CosmeticScript = await c.AddScriptToExecuteOnDocumentCreatedAsync(AdBlock.CosmeticScript);
-            else if (!want && t.CosmeticScript is { } id) { c.RemoveScriptToExecuteOnDocumentCreated(id); t.CosmeticScript = null; }
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // tab closed meanwhile
+        var host = url != null ? PageShield.HostOf(url) : t.Host;
+        t.CosmeticScript = await PageShield.Cosmetic(c, PageShield.AdsOn(host, t.Private), t.CosmeticScript);
     }
 
     async void InjectHidden(Tab t)

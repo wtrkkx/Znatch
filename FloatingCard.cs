@@ -19,6 +19,7 @@ public abstract class FloatingCard : Window
 {
     protected readonly Window Dim;
     protected readonly WebView2 View = new();
+    internal Microsoft.Web.WebView2.Core.CoreWebView2? Core => View.CoreWebView2; // for the smoke test
     protected readonly StackPanel Actions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _title = new() { FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _host = new() { FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) };
