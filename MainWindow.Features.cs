@@ -326,7 +326,7 @@ public partial class MainWindow
         PanelView.Children.Add(wv);
         wv.SizeChanged += (_, _) => Round(wv, 12);
         _env ??= CreateEnv();
-        try { await wv.EnsureCoreWebView2Async(await _env); }
+        try { await wv.EnsureCoreWebView2Async(await _env); await PageShield.Attach(wv.CoreWebView2, await _env); } // panels get the tabs' protection
         catch (Exception) when (!_panelViews.ContainsKey(item.Def.Name)) { return; } // dropped while loading
         var core = wv.CoreWebView2;
         core.Profile.PreferredColorScheme = App.Scheme;

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -80,6 +80,8 @@ public sealed class PeekWindow : FloatingCard
         if (IsClosing) return;
         PageReady();
         var core = View.CoreWebView2;
+        await PageShield.Attach(core, await _env); // the same ad and tracking protection as a tab
+        if (IsClosing) return;
         Follow(core, "Podgląd");
         core.NewWindowRequested += (_, e) =>
         {

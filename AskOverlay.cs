@@ -182,6 +182,8 @@ public sealed class AskOverlay : Window
         if (_closing) return;
         RoundPage();
         var core = _view.CoreWebView2;
+        await PageShield.Attach(core, await env); // the AI's page gets the tabs' protection
+        if (_closing) return;
         core.Profile.PreferredColorScheme = App.Scheme;
         core.NewWindowRequested += (_, e) =>
         {
