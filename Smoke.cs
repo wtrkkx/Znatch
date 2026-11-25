@@ -80,7 +80,7 @@ public partial class MainWindow
             Check("pages are told not to sell or share (GPC)", gpc == "true");
             Activate(t); await Task.Delay(300);
             OpenShield(); await Task.Delay(300);
-            Check("the shield card opens from the address bar", ShieldPop.IsOpen && ShieldHost.Text == "example.com" && SiteAds.IsChecked == true);
+            Check($"the shield card opens from the address bar (open {ShieldPop.IsOpen}, {ShieldHost.Text}, ads {SiteAds.IsChecked}, active window {IsActive})", ShieldPop.IsOpen && ShieldHost.Text == "example.com" && SiteAds.IsChecked == true);
             SiteAds.IsChecked = false; OnShieldSwitch(SiteAds, new RoutedEventArgs());
             SiteTracking.IsChecked = false; OnShieldSwitch(SiteTracking, new RoutedEventArgs());
             Check("ads and tracking switch off for one site", S.AdBlockOff.Contains("example.com") && S.TrackingOff.Contains("example.com") && S.AdBlock && S.AntiTracking);
@@ -978,6 +978,68 @@ public partial class MainWindow
             w.NextBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             await Until(() => !w.IsVisible, 3000);
             Check("welcome: 'Zaczynamy' closes it and it never comes back", S.Onboarded && !w.IsVisible);
+
+            // ---------- ad block: adblock.turtlecute.org, measured its own way ----------
+            // each listed host gets fetch(HEAD, no-cors): a request that fails counts as blocked; plus the bait
+            // scripts (ads.js, pagead.js) and the cosmetic bait elements, static and added later
+            S.AdBlock = S.AntiTracking = true;
+            var adt = Open("https://adblock.turtlecute.org/");
+            await Until(() => adt.View?.CoreWebView2 != null && !adt.Loading && adt.Title.Contains("Ad"), 30000); await Task.Delay(3000);
+            var measure = """
+                (async () => {
+                  const src = await (await fetch('/js/index.js')).text();
+                  const m = src.match(/JSON\.parse\('(\{"Ads".*?\})'\)/);
+                  const hosts = Object.values(JSON.parse(m[1])).flatMap(g => Object.values(g).flat());
+                  const res = await Promise.all(hosts.map(async h => {
+                    const c = new AbortController(), tm = setTimeout(() => c.abort(), 8000);
+                    try { await fetch('https://' + h + '/fakepage.html', { method: 'HEAD', mode: 'no-cors', signal: c.signal }); return [h, false]; }
+                    catch { return [h, true]; } finally { clearTimeout(tm); }
+                  }));
+                  const st = document.querySelector('#cts_test'), stat = !st || (!st.clientHeight && !st.offsetHeight);
+                  const d = document.createElement('div'); d.className = 'textads banner-ads banner_ads ad-unit afs_ads ad-zone ad-space adsbox'; d.innerHTML = '&nbsp;';
+                  document.body.appendChild(d); await new Promise(r => setTimeout(r, 300)); const dyn = !d.offsetHeight && !d.clientHeight; d.remove();
+                  const sa = typeof s_test_ads === 'undefined', sp = typeof s_test_pagead === 'undefined';
+                  const blocked = res.filter(r => r[1]).length + stat + dyn + sa + sp;
+                  return JSON.stringify({ blocked, total: hosts.length + 4, missed: res.filter(r => !r[1]).map(r => r[0]), stat, dyn, sa, sp });
+                })()
+                """;
+            var adr = await adt.View!.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                System.Text.Json.JsonSerializer.Serialize(new { expression = measure, awaitPromise = true, returnByValue = true }));
+            var adv = System.Text.Json.JsonDocument.Parse(adr).RootElement.GetProperty("result").GetProperty("value").GetString() ?? "{}";
+            var score = System.Text.Json.JsonDocument.Parse(adv).RootElement;
+            int blockedN = score.GetProperty("blocked").GetInt32(), totalN = score.GetProperty("total").GetInt32();
+            log.Add($"INFO turtlecute: {blockedN}/{totalN} blocked; not blocked: {score.GetProperty("missed")}");
+            Check($"ad block test: everything blocked ({blockedN}/{totalN}), bait scripts and both cosmetic tests too",
+                  blockedN == totalN && score.GetProperty("sa").GetBoolean() && score.GetProperty("sp").GetBoolean() && score.GetProperty("stat").GetBoolean() && score.GetProperty("dyn").GetBoolean());
+            Close(adt);
+
+            // signing in still works with all of it on: the login forms come up, nothing they need is blocked
+            foreach (var (url, field) in new[] { ("https://accounts.google.com/signin", "input[type=email],#identifierId"),
+                                                 ("https://login.microsoftonline.com/", "input[type=email]"),
+                                                 ("https://github.com/login", "#login_field") })
+            {
+                var lt = Open(url);
+                await Until(() => lt.View?.CoreWebView2 != null && !lt.Loading, 25000); await Task.Delay(2500);
+                bool form = await lt.View!.CoreWebView2.ExecuteScriptAsync($"!!document.querySelector('{field}')") == "true";
+                if (!form) log.Add($"INFO {url}: {await lt.View!.CoreWebView2.ExecuteScriptAsync("location.href + ' | ' + document.title + ' | ' + document.body.innerText.slice(0, 200)")}");
+                Check($"sign-in page works with blocking on: {new Uri(url).Host} (blocked there: {lt.BlockedAds} ads, {lt.BlockedTrackers} trackers)", form);
+                Close(lt);
+            }
+
+            // ordinary sites keep their content: the cosmetic rules hide only ad boxes
+            var sel = System.Text.Json.JsonSerializer.Serialize(AdBlock.CosmeticCss[..AdBlock.CosmeticCss.IndexOf('{')]);
+            foreach (var url in new[] { "https://www.onet.pl/", "https://www.youtube.com/", "https://allegro.pl/", "https://www.reddit.com/" })
+            {
+                var site = Open(url);
+                await Until(() => site.View?.CoreWebView2 != null && !site.Loading, 25000); await Task.Delay(3000);
+                var seen = await site.View!.CoreWebView2.ExecuteScriptAsync(
+                    $"JSON.stringify({{text: document.body.innerText.length, hidden: document.querySelectorAll({sel}).length, " +
+                    $"names: [...new Set([...document.querySelectorAll({sel})].map(e => e.tagName + '.' + String(e.className).slice(0, 40)))].slice(0, 6)}})");
+                log.Add($"INFO {new Uri(url).Host}: {seen} · blocked {site.BlockedAds} ads, {site.BlockedTrackers} trackers");
+                var doc = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Deserialize<string>(seen) ?? "{}").RootElement;
+                Check($"{new Uri(url).Host} still shows its content with blocking on", doc.TryGetProperty("text", out var len) && len.GetInt32() > 300);
+                Close(site);
+            }
 
             log.Add($"INFO app RAM {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB, 3 tabs (1 asleep)");
         }

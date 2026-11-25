@@ -297,6 +297,7 @@ public partial class MainWindow : Window
         if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
         if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
         RegisterDark(t, core);
+        UpdateCosmetic(t, core);
         core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
         core.DownloadStarting += (_, e) => { if (Kiosk) { e.Cancel = true; return; } RecordDownload(e); }; // a kiosk downloads nothing
 
@@ -322,6 +323,7 @@ public partial class MainWindow : Window
         {
             if (!e.IsRedirected)
             {
+                UpdateCosmetic(t, core, e.Uri); // the ad-hiding styles follow the site being opened
                 t.BlockedAds = t.BlockedTrackers = 0;
                 if (e.Uri != t.CleanedTo) t.CleanedLinks = 0; // the cleaned address keeps its "cleaned" note
                 t.CleanedTo = null;
@@ -651,11 +653,34 @@ public partial class MainWindow : Window
         if (!ads && !track) return;
         if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u)) return;
         var kind = AdBlock.Classify(u.Host);
-        if (kind == AdBlock.Kind.None || (kind == AdBlock.Kind.Ad ? !ads : !track)) return;
-        if (u.Host == t.NavHost || AdBlock.Blocks(t.Host)) return; // the page itself, or a listed site visited on purpose
-        e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "");
+        // ad scripts by file name (ads.js, pagead.js…), on any site where ads are blocked
+        if (kind == AdBlock.Kind.None && ads && e.ResourceContext == CoreWebView2WebResourceContext.Script && AdBlock.IsAdScript(u)) kind = AdBlock.Kind.Ad;
+        else if (kind == AdBlock.Kind.None || (kind == AdBlock.Kind.Ad ? !ads : !track)) return;
+        else if (u.Host == t.NavHost || AdBlock.Blocks(t.Host)) return; // the page itself, or a listed site visited on purpose
+        e.Response = Blocked(env, e.ResourceContext);
         if (kind == AdBlock.Kind.Ad) t.BlockedAds++; else t.BlockedTrackers++;
         if (t == _active) UpdateShield();
+    }
+
+    // a blocked request fails for the page, as with a real ad blocker: a redirect to a non-web address is a
+    // network error for fetch, XHR, scripts and images (a 403 would still count as an answer). A frame gets an
+    // empty 403 page instead of an error page.
+    static CoreWebView2WebResourceResponse Blocked(CoreWebView2Environment env, CoreWebView2WebResourceContext kind) =>
+        kind == CoreWebView2WebResourceContext.Document
+            ? env.CreateWebResourceResponse(null, 403, "Blocked", "")
+            : env.CreateWebResourceResponse(null, 307, "Blocked", "Location: about:blank#zn-blocked");
+
+    // the generic ad-hiding styles: on while ads are blocked on the site being opened, off where you allowed ads
+    async void UpdateCosmetic(Tab t, CoreWebView2 c, string? url = null)
+    {
+        var host = url != null && Uri.TryCreate(url, UriKind.Absolute, out var u) ? (u.Host.StartsWith("www.") ? u.Host[4..] : u.Host) : t.Host;
+        bool want = S.AdBlock && !(t.Private ? _privAdsOff : S.AdBlockOff).Contains(host);
+        try
+        {
+            if (want && t.CosmeticScript == null) t.CosmeticScript = await c.AddScriptToExecuteOnDocumentCreatedAsync(AdBlock.CosmeticScript);
+            else if (!want && t.CosmeticScript is { } id) { c.RemoveScriptToExecuteOnDocumentCreated(id); t.CosmeticScript = null; }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // tab closed meanwhile
     }
 
     async void InjectHidden(Tab t)

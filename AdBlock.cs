@@ -6,8 +6,10 @@ using System.Text.RegularExpressions;
 namespace Znatch;
 
 // Network-level blocking by domain, like Search's content rules. Two kinds, switched separately:
-// ads (EasyList) and trackers (EasyPrivacy), from "||domain^" rules, cached and refreshed weekly.
-// shortcut: no cosmetic (##) or path rules; upgrade to a real filter engine if ads slip through.
+// ads (EasyList) and trackers (EasyPrivacy), from "||domain^" rules, cached and refreshed weekly,
+// plus Znatch's own list below (ad networks, session recorders, error reporting and device telemetry
+// that EasyList leaves to DNS blockers), a few ad-script file names, and generic cosmetic rules.
+// shortcut: no full filter engine (no $options, no site-specific ## rules); upgrade if ads slip through.
 public static partial class AdBlock
 {
     public enum Kind { None, Ad, Tracker }
@@ -17,23 +19,56 @@ public static partial class AdBlock
     const string AdList = "https://easylist.to/easylist/easylist.txt";
     const string TrackerList = "https://easylist.to/easylist/easyprivacy.txt";
 
-    // works offline before the first download
-    static readonly string[] BuiltinAds =
-    [
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com", "amazon-adsystem.com",
-        "adnxs.com", "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com",
-        "openx.net", "ads-twitter.com", "adsrvr.org", "casalemedia.com", "smartadserver.com", "teads.tv", "media.net",
-    ];
-    static readonly string[] BuiltinTrackers =
-    [
-        "google-analytics.com", "googletagmanager.com", "googletagservices.com", "scorecardresearch.com", "quantserve.com",
-        "hotjar.com", "moatads.com", "mixpanel.com", "segment.io", "fullstory.com", "clarity.ms", "connect.facebook.net",
-    ];
+    // Znatch's own rules: Assets/znatch-filters.txt (uBlock Origin / AdGuard syntax), built into the app.
+    // They work offline before the first download and cover what EasyList leaves to DNS blockers.
+    public sealed record OwnRules(HashSet<string> Ads, HashSet<string> Trackers, HashSet<string> Never, HashSet<string> Scripts, string Css);
+
+    static readonly OwnRules Own = ReadOwn();
+
+    static OwnRules ReadOwn()
+    {
+        var res = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/znatch-filters.txt"));
+        using var r = new StreamReader(res.Stream);
+        return ParseOwn(r.ReadToEnd().Split('\n'));
+    }
+
+    // "||d^" goes to the current section ("! [ads]" or "! [trackers]"), "@@||d^" is never blocked,
+    // "/name.js$script" blocks a script by file name, "##selector" hides elements; other lines are comments
+    public static OwnRules ParseOwn(IEnumerable<string> lines)
+    {
+        HashSet<string> ads = [], trackers = [], never = [], scripts = new(StringComparer.OrdinalIgnoreCase);
+        var css = new List<string>();
+        var section = ads;
+        foreach (var raw in lines)
+        {
+            var l = raw.Trim();
+            if (l == "! [ads]") section = ads;
+            else if (l == "! [trackers]") section = trackers;
+            else if (l.StartsWith("@@||") && l.EndsWith('^')) never.Add(l[4..^1].ToLowerInvariant());
+            else if (l.StartsWith("||") && l.EndsWith('^')) section.Add(l[2..^1].ToLowerInvariant());
+            else if (l.StartsWith('/') && l.EndsWith("$script")) scripts.Add(l[1..^7]);
+            else if (l.StartsWith("##") && l.Length > 2) css.Add(l[2..]);
+        }
+        return new(ads, trackers, never, scripts, css.Count == 0 ? "" : string.Join(",", css) + "{display:none!important}");
+    }
+
+    public static bool IsAdScript(Uri u) => Own.Scripts.Contains(Path.GetFileName(u.AbsolutePath));
+
+    // the generic hiding rules as one style sheet that also covers elements added later; inserted before the
+    // page's own scripts, removed for a site you allow
+    public static string CosmeticCss => Own.Css;
+
+    public static readonly string CosmeticScript =
+        "(()=>{const css=" + System.Text.Json.JsonSerializer.Serialize(Own.Css) + ";" +
+        "try{const s=new CSSStyleSheet();s.replaceSync(css);document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}catch(_){}" +
+        // a page that replaces adoptedStyleSheets drops the sheet: a plain <style> covers it from DOMContentLoaded on
+        "document.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent=css;" +
+        "(document.head||document.documentElement).appendChild(st)},{once:true})})()";
 
     [GeneratedRegex(@"^\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^(\$third-party)?$")]
     private static partial Regex Rule();
 
-    static volatile HashSet<string> _ads = [.. BuiltinAds], _trackers = [.. BuiltinTrackers];
+    static volatile HashSet<string> _ads = [.. Own.Ads], _trackers = [.. Own.Trackers];
     public static int Count => _ads.Count + _trackers.Count;
     public static int AdCount => _ads.Count;
     public static int TrackerCount => _trackers.Count;
@@ -48,16 +83,16 @@ public static partial class AdBlock
             bool fresh = File.Exists(AdCache) && File.Exists(TrackerCache);
             if (fresh)
             {
-                _ads = [.. BuiltinAds, .. await File.ReadAllLinesAsync(AdCache)];
-                _trackers = [.. BuiltinTrackers, .. await File.ReadAllLinesAsync(TrackerCache)];
+                _ads = [.. Own.Ads, .. await File.ReadAllLinesAsync(AdCache)];
+                _trackers = [.. Own.Trackers, .. await File.ReadAllLinesAsync(TrackerCache)];
                 if (File.GetLastWriteTime(AdCache) > DateTime.Now.AddDays(-7)) return;
             }
             var (ads, trackers) = await Task.Run(async () =>
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-                var a = new HashSet<string>(BuiltinAds);
+                var a = new HashSet<string>(Own.Ads);
                 a.UnionWith(Parse((await http.GetStringAsync(AdList)).Split('\n')));
-                var t = new HashSet<string>(BuiltinTrackers);
+                var t = new HashSet<string>(Own.Trackers);
                 t.UnionWith(Parse((await http.GetStringAsync(TrackerList)).Split('\n')));
                 Directory.CreateDirectory(Store.Dir);
                 await Write(AdCache, a);
@@ -89,6 +124,7 @@ public static partial class AdBlock
         HashSet<string> ads = _ads, trackers = _trackers;
         for (var h = host; ;)
         {
+            if (Own.Never.Contains(h)) return Kind.None;
             if (ads.Contains(h)) return Kind.Ad;
             if (trackers.Contains(h)) return Kind.Tracker;
             int i = h.IndexOf('.');
@@ -108,6 +144,14 @@ public static partial class AdBlock
         Debug.Assert(Classify("www.google-analytics.com") == Kind.Tracker);
         Debug.Assert(!Blocks("example.com"));
         Debug.Assert(!Blocks("net"));
+        Debug.Assert(Classify("api.ad.xiaomi.com") == Kind.Ad && Classify("data.mistat.india.xiaomi.com") == Kind.Tracker, "phone telemetry");
+        Debug.Assert(!Blocks("www.xiaomi.com") && !Blocks("www.facebook.com") && !Blocks("www.tiktok.com") && !Blocks("www.yahoo.com"), "the sites themselves stay");
+        Debug.Assert(!Blocks("accounts.google.com") && !Blocks("www.paypal.com"), "sign-in and payment never blocked");
+        Debug.Assert(IsAdScript(new Uri("https://x.org/js/widget/ads.js")) && !IsAdScript(new Uri("https://x.org/js/loads.js")), "ad scripts by file name");
+        var own = ParseOwn(["! [ads]", "||Ads.Example^", "! [trackers]", "||t.example^", "@@||ok.example^", "/bait.js$script", "##.x", "##.y", "! uwaga"]);
+        Debug.Assert(own.Ads.SetEquals(["ads.example"]) && own.Trackers.SetEquals(["t.example"]) && own.Never.SetEquals(["ok.example"])
+                     && own.Scripts.Contains("BAIT.js") && own.Css == ".x,.y{display:none!important}", "the rules file is read");
+        Debug.Assert(Own.Ads.Count > 40 && Own.Trackers.Count > 60 && Own.Css.Length > 100, "Znatch's own rules are built in");
     }
 }
 

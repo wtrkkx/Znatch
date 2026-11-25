@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>Znatch</AssemblyName>
-    <Version>0.9.1</Version>
+    <Version>0.9.2</Version>
     <Product>Znatch</Product>
     <ApplicationIcon>Assets\znatch.ico</ApplicationIcon>
     <!-- ThemeMode (Fluent / Windows 11 look) is still marked experimental -->
@@ -20,6 +20,7 @@
     <Resource Include="Assets\znatch.ico" />
     <Resource Include="Assets\logos\*.png" />
     <Resource Include="Assets\brands.json" />
+    <Resource Include="Assets\znatch-filters.txt" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
   </ItemGroup>
 
