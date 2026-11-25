@@ -130,3 +130,49 @@ public sealed class ZMark : Grid
 
     public bool Thinking => _loop != null;
 }
+
+// ZntchAI's logo: the Znatch mark (the mirrored Z) with Gemini-style four-point sparkles, in the Siri gradient.
+// Twinkle(true) makes the sparkles breathe; off, nothing animates.
+public sealed class ZntchLogo : Grid
+{
+    // a curved four-point star, like Gemini's
+    static readonly Geometry Star = Geometry.Parse("M0,-10 C0.9,-2.4 2.4,-0.9 10,0 C2.4,0.9 0.9,2.4 0,10 C-0.9,2.4 -2.4,0.9 -10,0 C-2.4,-0.9 -0.9,-2.4 0,-10 Z");
+    readonly List<(Path Star, ScaleTransform Scale, double Seconds)> _stars = [];
+
+    public ZntchLogo()
+    {
+        var canvas = new Canvas { Width = 64, Height = 64 };
+        var z = new Path
+        {
+            Data = Geometry.Parse("M50,13 H14 L50,51 H14"), Stroke = ZMark.Gradient(), StrokeThickness = 7,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+            RenderTransform = new TranslateTransform(-4, 3),
+        };
+        canvas.Children.Add(z);
+        foreach (var (x, y, size, secs) in new[] { (55.0, 9.0, 0.95, 1.7), (9.0, 55.0, 0.55, 2.3), (58.0, 34.0, 0.38, 1.3) })
+        {
+            var scale = new ScaleTransform(size, size);
+            var star = new Path
+            {
+                Data = Star, Fill = ZMark.Gradient(), RenderTransform = new TransformGroup { Children = { scale, new TranslateTransform(x, y) } },
+                Effect = new DropShadowEffect { Color = ZMark.Siri[3], BlurRadius = 6, ShadowDepth = 0, Opacity = 0.6 },
+            };
+            canvas.Children.Add(star);
+            _stars.Add((star, scale, secs));
+        }
+        Children.Add(new Viewbox { Child = canvas });
+        IsHitTestVisible = false;
+    }
+
+    public void Twinkle(bool on)
+    {
+        foreach (var (star, scale, secs) in _stars)
+        {
+            var size = scale.ScaleX;
+            var grow = on ? new DoubleAnimation(size * 0.65, size * 1.12, TimeSpan.FromSeconds(secs)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } } : null;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+            star.BeginAnimation(OpacityProperty, on ? new DoubleAnimation(0.55, 1, TimeSpan.FromSeconds(secs)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null);
+        }
+    }
+}

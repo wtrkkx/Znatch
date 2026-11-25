@@ -520,7 +520,7 @@ public partial class MainWindow
             var notAllowed = await sub.Execute("click", J("{\"ref\":1}"));
             Check("a sub-agent has only its own tools", notAllowed.Error && notAllowed.Text.Contains("nie jest dostępne"));
             SleepAgentTabs(sub.Touched);
-            Check("its tab goes to sleep after the work", sub.HomeTab.LastActive == DateTime.MinValue);
+            Check("its hidden tab is closed after the work", sub.HomeTab.Closing || !_tabs.Contains(sub.HomeTab));
             Unmark(sub);
             Close(sub.HomeTab); await Task.Delay(400);
 
@@ -588,8 +588,8 @@ public partial class MainWindow
             Znatch.Agents.Permissions.Set("list_tabs", Znatch.Agents.Permissions.Allow);
             Check("permissions: Nie switches a tool off, Pytaj asks before each use", denied2.Error && askedNo.Error && !askedYes.Error && !S.ToolPermissions.ContainsKey("list_tabs"));
 
-            var doc = Znatch.Agents.ChatRender.Document("**Wynik**\n- [xd](https://discord.com)\n- https://github.com/anthropics/claude-plugins-official\n1. jeden", false, out var urls);
-            var links = doc.Blocks.SelectMany(Inlines).OfType<System.Windows.Documents.Hyperlink>().ToList();
+            var mdDoc = Znatch.Agents.ChatRender.Document("**Wynik**\n- [xd](https://discord.com)\n- https://github.com/anthropics/claude-plugins-official\n1. jeden", false, out var urls);
+            var links = mdDoc.Blocks.SelectMany(Inlines).OfType<System.Windows.Documents.Hyperlink>().ToList();
             Check($"chat links show their name, not the address ({string.Join(" | ", links.Select(LinkText))})",
                   links.Count == 2 && LinkText(links[0]) == "xd" && LinkText(links[1]).StartsWith("github.com/anthropics") && urls.Count == 2);
             var ogCard = await Znatch.Agents.LinkPreview.Get("https://example.com/");

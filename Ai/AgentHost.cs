@@ -24,6 +24,7 @@ public sealed class AgentHost : Window, IAskSurface
     readonly StackPanel _agents = new() { Margin = new Thickness(14, 0, 14, 4) };
     readonly TextBlock _cost = new() { FontSize = 11, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center };
     readonly ZMark _mark = new() { Width = 20, Height = 20, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
+    readonly ZntchLogo _logo = new() { Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) };
     TaskCompletionSource<int>? _ask;
     bool _docked = true;
 
@@ -94,6 +95,7 @@ public sealed class AgentHost : Window, IAskSurface
         DockPanel.SetDock(tools, System.Windows.Controls.Dock.Right);
         var head = new DockPanel { Margin = new Thickness(14, 10, 8, 6), Background = Brushes.Transparent };
         head.Children.Add(tools);
+        head.Children.Add(_logo);
         head.Children.Add(_mark);
         head.Children.Add(name);
         head.MouseLeftButtonDown += (_, e) => { if (!_docked && e.ButtonState == MouseButtonState.Pressed) DragMove(); };
@@ -231,8 +233,17 @@ public sealed class AgentHost : Window, IAskSurface
         _stop.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         _send.IsEnabled = !running;
         _cost.Text = ZntchBrain.CostText;
-        if (running) { _mark.Visibility = Visibility.Visible; _mark.Start(); }
-        else if (_mark.Thinking) _mark.Done();
+        if (running)
+        {
+            _logo.Visibility = Visibility.Collapsed; // thinking: the Z draws itself instead
+            _mark.Visibility = Visibility.Visible;
+            _mark.Start();
+        }
+        else if (_mark.Thinking)
+        {
+            _mark.Done(); // pops with its ring, then the logo comes back
+            Dispatcher.InvokeAsync(async () => { await Task.Delay(900); if (!ZntchBrain.Running) { _mark.Visibility = Visibility.Collapsed; _logo.Visibility = Visibility.Visible; } });
+        }
     });
 
     void OnLines(object? sender, NotifyCollectionChangedEventArgs e) => Dispatcher.InvokeAsync(() =>

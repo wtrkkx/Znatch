@@ -21,6 +21,8 @@ public sealed class ZntchOrb : Window, IAskSurface
     readonly RotateTransform _spin = new() { CenterX = 0.5, CenterY = 0.5 }, _spin2 = new() { CenterX = 0.5, CenterY = 0.5 };
     readonly ScaleTransform _breath = new(1, 1);
     readonly ZMark _mark = new() { Width = 26, Height = 26 };
+    readonly ZntchLogo _logo = new() { Width = 30, Height = 30 };
+    readonly Ellipse _disc;
     readonly Grid _orb = new() { Width = OrbSize, Height = OrbSize, Cursor = Cursors.Hand };
     readonly Border _pill, _card;
     readonly TextBox _input = new();
@@ -59,18 +61,14 @@ public sealed class ZntchOrb : Window, IAskSurface
         FontFamily = ChatRender.Text;
 
         // the orb: a turning Siri gradient, a soft glow behind it, a glassy highlight, breathing
-        var glow = new Ellipse { Width = OrbSize, Height = OrbSize, Fill = ZMark.Gradient(_spin), Effect = new BlurEffect { Radius = 16 }, Opacity = 0.55 };
-        var core = new Ellipse { Width = OrbSize - 8, Height = OrbSize - 8, Fill = ZMark.Gradient(_spin2), Opacity = 0.88 };
-        var gloss = new Ellipse
-        {
-            Width = OrbSize - 8, Height = OrbSize - 8,
-            Fill = new RadialGradientBrush(Color.FromArgb(120, 255, 255, 255), Colors.Transparent) { GradientOrigin = new Point(0.32, 0.25), Center = new Point(0.35, 0.3), RadiusX = 0.6, RadiusY = 0.6 },
-        };
+        // the logo on a glass disc: the Znatch Z with Gemini-like sparkles, a soft turning glow behind
+        var glow = new Ellipse { Width = OrbSize, Height = OrbSize, Fill = ZMark.Gradient(_spin), Effect = new BlurEffect { Radius = 16 }, Opacity = 0.4 };
+        _disc = new Ellipse { Width = OrbSize - 6, Height = OrbSize - 6, Fill = Tint(), Stroke = ZMark.Gradient(_spin2), StrokeThickness = 1.3 };
         _orb.RenderTransform = _breath;
         _orb.RenderTransformOrigin = new Point(0.5, 0.5);
         _orb.Children.Add(glow);
-        _orb.Children.Add(core);
-        _orb.Children.Add(gloss);
+        _orb.Children.Add(_disc);
+        _orb.Children.Add(_logo);
         _orb.Children.Add(_mark);
         _mark.Visibility = Visibility.Collapsed;
         _orb.MouseLeftButtonUp += (_, _) => { if (_expanded) Fold(); else Unfold(); };
@@ -190,7 +188,7 @@ public sealed class ZntchOrb : Window, IAskSurface
     // glass: the theme's surface at ~80 %, a hairline gradient edge, a soft shadow
     Brush Tint() => TryFindResource("ZSurface") is SolidColorBrush s ? new SolidColorBrush(Color.FromArgb(0xD0, s.Color.R, s.Color.G, s.Color.B)) : new SolidColorBrush(Color.FromArgb(0xD0, 20, 20, 24));
 
-    void Repaint() { _pill.Background = Tint(); _card.Background = Tint(); }
+    void Repaint() { _pill.Background = Tint(); _card.Background = Tint(); _disc.Fill = Tint(); }
 
     Border Glass(CornerRadius r)
     {
@@ -253,6 +251,7 @@ public sealed class ZntchOrb : Window, IAskSurface
             _breath.BeginAnimation(ScaleTransform.ScaleXProperty, b);
             _breath.BeginAnimation(ScaleTransform.ScaleYProperty, b);
             _mark.Resume();
+            _logo.Twinkle(true);
         }
         else
         {
@@ -261,6 +260,7 @@ public sealed class ZntchOrb : Window, IAskSurface
             _breath.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             _breath.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             _mark.Pause();
+            _logo.Twinkle(false);
         }
     }
 
@@ -282,6 +282,7 @@ public sealed class ZntchOrb : Window, IAskSurface
         _stop.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         if (running)
         {
+            _logo.Visibility = Visibility.Collapsed; // thinking: the Z draws itself instead
             _mark.Visibility = Visibility.Visible;
             _mark.Start();
             if (_paused) _mark.Pause();
@@ -290,7 +291,7 @@ public sealed class ZntchOrb : Window, IAskSurface
         else if (_mark.Thinking)
         {
             _mark.Done();
-            Dispatcher.InvokeAsync(async () => { await Task.Delay(900); if (!ZntchBrain.Running) _mark.Visibility = Visibility.Collapsed; });
+            Dispatcher.InvokeAsync(async () => { await Task.Delay(900); if (!ZntchBrain.Running) { _mark.Visibility = Visibility.Collapsed; _logo.Visibility = Visibility.Visible; } });
         }
     });
 
