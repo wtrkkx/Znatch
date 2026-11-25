@@ -824,10 +824,11 @@ public partial class MainWindow : Window
 
     void OnStripDrag(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
-        _dragW = Mouse.GetPosition(Strip).X; // where the edge is wanted (Thumb deltas follow the moving edge)
-        if (Tiny) { if (_dragW > 150) { S.StripWidth = 200; ToggleIconsOnly(); } return; } // pulled out: names come back
-        if (_dragW < 150) { ToggleIconsOnly(); return; } // pushed in far enough: icons only
-        S.StripWidth = Math.Clamp(_dragW, 180, 460);
+        // the edge follows the mouse, any width from 64 to 460: no jumps; narrow enough shows icons only, at that width
+        _dragW = Math.Clamp(Mouse.GetPosition(Strip).X, 64, 460);
+        S.StripWidth = _dragW;
+        bool icons = _dragW < 120;
+        if (icons != S.IconsOnly) { S.IconsOnly = icons; OnSettingsChanged(); } // the layout changes, the width doesn't
         Strip.BeginAnimation(WidthProperty, null);
         FitStrip();
     }
@@ -846,6 +847,7 @@ public partial class MainWindow : Window
     {
         double from = Strip.ActualWidth;
         S.IconsOnly = !S.IconsOnly;
+        S.StripWidth = 0; // the button: the usual widths (logos only / a fifth of the window)
         S.Save();
         OnSettingsChanged();
         Strip.BeginAnimation(WidthProperty, new DoubleAnimation(from, Strip.Width, TimeSpan.FromMilliseconds(280))
@@ -1088,7 +1090,9 @@ public partial class MainWindow : Window
     {
         bool narrow = Tiny && !_editing;
         // a width you dragged wins over the automatic fifth of the window
-        Strip.Width = S.TopTabs ? double.NaN : narrow ? 64 : S.StripWidth > 0 ? Math.Clamp(S.StripWidth, 180, 460) : Math.Clamp(ActualWidth * 0.2, 208, 280);
+        Strip.Width = S.TopTabs ? double.NaN
+            : S.StripWidth > 0 && (narrow ? S.StripWidth < 120 : !Tiny && S.StripWidth >= 120) ? Math.Min(S.StripWidth, 460) // a width you dragged, in its own mode
+            : narrow ? 64 : Math.Clamp(ActualWidth * 0.2, 208, 280);
         StripGrip.Visibility = S.TopTabs ? Visibility.Collapsed : Visibility.Visible;
         AddressBox.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         BrandText.Visibility = S.TopTabs || narrow ? Visibility.Collapsed : Visibility.Visible;

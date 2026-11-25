@@ -14,7 +14,7 @@ public static class ZntchConfig
         ("Strona", ["read_page", "screenshot", "click", "type", "scroll", "wait_for", "run_js"]),
         ("Przeglądarka", ["search_history", "list_bookmarks", "add_bookmark", "list_spaces", "switch_space", "list_downloads"]),
         ("Pamięć, umiejętności, zadania", ["read_memory", "write_memory", "run_skill", "schedule_task", "list_tasks", "cancel_task"]),
-        ("Agenci", ["delegate", "create_agent"]),
+        ("Agenci i rozmowa", ["delegate", "create_agent", "ask_user"]),
     ];
 
     // tools that ask by themselves in risky moments, whatever is set here
@@ -86,7 +86,7 @@ public static class ZntchConfig
     {
         var stack = new StackPanel();
         stack.Children.Add(Muted("Jak w Claude Code: „Pytaj” pyta przed każdym użyciem, „Nie” wyłącza narzędzie. Pytania o bezpieczeństwo (płatności, formularze, usuwanie, nowe strony) zostają zawsze."));
-        var defs = MainWindow.AgentTools.Append(SubAgents.DelegateTool()).Append(SubAgents.CreateAgentTool).ToDictionary(t => t.Name);
+        var defs = MainWindow.AgentTools.Append(SubAgents.DelegateTool()).Append(SubAgents.CreateAgentTool).Append(ZntchBrain.AskUserTool).ToDictionary(t => t.Name);
         foreach (var (group, tools) in Groups)
         {
             stack.Children.Add(Label(group));

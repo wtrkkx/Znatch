@@ -111,8 +111,8 @@ public sealed class ZntchChat : Border, IAskSurface
         _cost.TextTrimming = TextTrimming.CharacterEllipsis;
         foot.Children.Add(_cost);
 
-        var inner = new DockPanel();
-        foreach (var (el, dock) in new (UIElement, Dock)[] { (head, Dock.Top), (_previewBox, Dock.Top), (_agents, Dock.Top), (foot, Dock.Bottom), (inputBox, Dock.Bottom), (_about, Dock.Bottom), (_askCard, Dock.Bottom) })
+        var inner = _inner;
+        foreach (var (el, dock) in new (UIElement, Dock)[] { (head, Dock.Top), (_previewBox, Dock.Top), (_agents, Dock.Top), (foot, Dock.Bottom), (inputBox, Dock.Bottom), (_about, Dock.Bottom), (_askCard, Dock.Bottom), (_choiceCard, Dock.Bottom) })
         {
             DockPanel.SetDock(el, dock);
             inner.Children.Add(el);
@@ -149,6 +149,7 @@ public sealed class ZntchChat : Border, IAskSurface
         if (ZntchBrain.Preview == ShowPreview) ZntchBrain.Preview = null;
         ClosePreview();
         Answer(0);
+        Choice(null);
         if (Instance == this) Instance = null;
     }
 
@@ -240,11 +241,12 @@ public sealed class ZntchChat : Border, IAskSurface
     // ---------- the preview inside the chat: you and ZntchAI look at the same page, nothing covers the browser ----------
 
     readonly Border _previewBox = new() { Margin = new Thickness(12, 2, 12, 6), CornerRadius = new CornerRadius(12), ClipToBounds = true, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1) };
-    WebView2? _preview;
+    WebView2? _preview; // docked at the top, outside the scrolling: a page window can't be clipped by WPF, so it never scrolls
     string? _previewUrl;
     internal string? PreviewUrl => _preview?.CoreWebView2?.Source ?? _previewUrl; // for the smoke test
 
     string? _previewSpace;
+    readonly DockPanel _inner = new();
 
     public void ShowPreview(string url)
     {
@@ -488,7 +490,69 @@ public sealed class ZntchChat : Border, IAskSurface
         return _ask.Task;
     }
 
-    public void CancelAsk() => Dispatcher.InvokeAsync(() => Answer(0));
+    public void CancelAsk() => Dispatcher.InvokeAsync(() => { Answer(0); Choice(null); });
+
+    // ---------- a question with answers to click, like Claude's ----------
+
+    TaskCompletionSource<string?>? _choice;
+    readonly Border _choiceCard = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Margin = new Thickness(12, 6, 12, 0), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1.2) };
+
+    public Task<string?> Choose(string question, IReadOnlyList<string> options, CancellationToken stop)
+    {
+        _main.OpenZntchPanel();
+        Choice(null);
+        _choice = new TaskCompletionSource<string?>();
+        stop.Register(() => Dispatcher.InvokeAsync(() => Choice(null)));
+        var text = new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 0, 0, 10) };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        var list = new StackPanel();
+        int n = 0;
+        foreach (var opt in options)
+        {
+            var o = opt;
+            var num = new TextBlock { Text = (++n).ToString(), Width = 22, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = o, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var t in new[] { num, label }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            var row = new DockPanel { Children = { num, label } };
+            DockPanel.SetDock(num, Dock.Left);
+            var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 8, 10, 8), Child = row, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 6) };
+            face.SetResourceReference(BackgroundProperty, "ZCard");
+            face.SetResourceReference(BorderBrushProperty, "ZEdge");
+            var b = new Button { Content = face, Cursor = Cursors.Hand, Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                                 Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
+            b.MouseEnter += (_, _) => { face.Background = ChatRender.Glass(); face.SetResourceReference(BorderBrushProperty, "ZAccent"); };
+            b.MouseLeave += (_, _) => { face.SetResourceReference(BackgroundProperty, "ZCard"); face.SetResourceReference(BorderBrushProperty, "ZEdge"); };
+            b.Click += (_, _) => Choice(o);
+            System.Windows.Automation.AutomationProperties.SetName(b, o);
+            list.Children.Add(b);
+        }
+        // your own words instead
+        var own = new TextBox { MinHeight = 34, Padding = new Thickness(10, 7, 10, 7), BorderThickness = new Thickness(1), AcceptsReturn = false };
+        own.SetResourceReference(TextBox.BackgroundProperty, "ZField");
+        own.SetResourceReference(TextBox.ForegroundProperty, "ZText");
+        own.SetResourceReference(TextBox.BorderBrushProperty, "ZEdge");
+        own.KeyDown += (_, e) => { if (e.Key == Key.Enter && own.Text.Trim().Length > 0) { e.Handled = true; Choice(own.Text.Trim()); } };
+        System.Windows.Automation.AutomationProperties.SetName(own, "Własna odpowiedź");
+        var hint = new TextBlock { Text = "Albo wpisz własną odpowiedź i naciśnij Enter", FontSize = 11.5, Opacity = 0.55, Margin = new Thickness(2, 4, 0, 6) };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        _choiceCard.Child = new StackPanel { Children = { text, list, hint, own } };
+        _choiceCard.SetResourceReference(BackgroundProperty, "ZField");
+        _choiceCard.SetResourceReference(BorderBrushProperty, "ZAccent");
+        _choiceCard.Visibility = Visibility.Visible;
+        Motion.Enter(_choiceCard);
+        System.Media.SystemSounds.Asterisk.Play();
+        return _choice.Task;
+    }
+
+    internal bool Choosing => _choice != null; // for the smoke test
+    internal void Pick(int i) { if (_choiceCard.Child is StackPanel { Children: [_, StackPanel list, ..] } && i < list.Children.Count) ((Button)list.Children[i]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+
+    void Choice(string? answer)
+    {
+        _choiceCard.Visibility = Visibility.Collapsed;
+        _choice?.TrySetResult(answer);
+        _choice = null;
+    }
 
     void Answer(int a)
     {

@@ -798,7 +798,7 @@
             <DockPanel x:Name="Strip">
                 <DockPanel.RenderTransform><TranslateTransform /></DockPanel.RenderTransform>
                 <!-- drag the edge to resize the sidebar (Arc, Phi): narrow enough becomes icons only; double-click: automatic -->
-                <Thumb x:Name="StripGrip" DockPanel.Dock="Right" Width="6" Cursor="SizeWE" DragStarted="OnStripDragStart" DragDelta="OnStripDrag"
+                <Thumb x:Name="StripGrip" DockPanel.Dock="Right" Width="6" Margin="-3,0,-3,0" Panel.ZIndex="10" Cursor="SizeWE" DragStarted="OnStripDragStart" DragDelta="OnStripDrag"
                        DragCompleted="OnStripDragDone" MouseDoubleClick="OnStripGripReset" WindowChrome.IsHitTestVisibleInChrome="True"
                        ToolTip="Przeciągnij, by zmienić szerokość · dwuklik: automatycznie" AutomationProperties.Name="Szerokość paska kart">
                     <Thumb.Template>

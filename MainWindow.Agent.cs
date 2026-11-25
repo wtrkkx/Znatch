@@ -470,7 +470,7 @@ public partial class MainWindow
     static System.Windows.Media.ImageSource ZntchLogoImage() => ZntchLogo.Image();
 
     // the chat's own preview: a small page inside it, in this space's profile; links in it stay in it
-    internal async Task InitPreview(Microsoft.Web.WebView2.Wpf.WebView2 wv, string url)
+    internal async Task InitPreview(Microsoft.Web.WebView2.Wpf.IWebView2 wv, string url)
     {
         _env ??= CreateEnv();
         var env = await _env;

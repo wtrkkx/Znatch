@@ -618,6 +618,11 @@ public partial class MainWindow
                   && Znatch.Agents.ChatRender.Human("read_page {}") == "Czyta stronę");
             var copyBtn = FindChild<Button>(_zntch, b => (b.ToolTip as string) == "Kopiuj odpowiedź");
             Check("an answer has a copy button", copyBtn != null);
+            var asked2 = _zntch.Choose("Którą opcję wybierasz?", ["Otwórz cennik Gemini", "Sprawdź OpenRouter", "Zleć badaczowi"], CancellationToken.None);
+            await Task.Delay(600);
+            Shot("ui-zntch-choice.png");
+            _zntch.Pick(1);
+            Check("a question shows answers to click, like Claude's", asked2.IsCompleted && asked2.Result == "Sprawdź OpenRouter" && !_zntch.Choosing);
             var pasted = string.Join("\n", Enumerable.Range(1, 60).Select(i => $"* reklamy{i}.example.com"));
             if (TryClipboard(() => Clipboard.SetText(pasted))) { _zntch.Input.Clear(); _zntch.Input.Paste(); }
             Check($"a long pasted list comes in whole ({_zntch.Input.Text.Length} of {pasted.Length} chars)", _zntch.Input.Text.Replace("\r", "") == pasted);
@@ -626,6 +631,14 @@ public partial class MainWindow
             await Until(() => _zntch.PreviewUrl?.Contains("preview") == true, 8000); await Task.Delay(800);
             Check("a link opens in a preview inside the chat (not a window over the page)", _zntch.PreviewUrl?.Contains("preview") == true && _peek == null);
             Shot("ui-zntch-preview.png");
+            _zntch.ClosePreview();
+            Znatch.Agents.ZntchBrain.Add(new Znatch.Agents.ChatLine("strona", "Example Domain") { Url = "https://example.com/?card", TabId = "x" });
+            await Task.Delay(400);
+            var cardPeek = FindChild<Button>(_zntch, b => (b.ToolTip as string) == "Zobacz tę stronę w czacie (u góry)");
+            cardPeek?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await Until(() => _zntch.PreviewUrl?.Contains("card") == true, 8000); await Task.Delay(800);
+            Check("'Podgląd' on a page card opens the page in the chat (not a window over the browser)", _zntch.PreviewUrl?.Contains("card") == true && _peek == null);
+            Shot("ui-zntch-card-preview.png");
             _zntch.ClosePreview();
             Znatch.Agents.ZntchBrain.Mode = Znatch.Agents.ZntchBrain.Modes.Bypass;
             Check("permission mode on the chat's bar (Bypass skips every question)", Znatch.Agents.ZntchBrain.Mode == Znatch.Agents.ZntchBrain.Modes.Bypass);

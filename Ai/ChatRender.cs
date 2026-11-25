@@ -21,6 +21,22 @@ public static class ChatRender
 {
     public static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
     public static readonly FontFamily Text = new("Segoe UI Variable Text, Segoe UI");
+    // the typography face of Znatch's headings: bold words and headings in answers use it
+    public static readonly FontFamily Typo = new("Gabriola, Segoe Script, Segoe UI");
+
+    // a read-only page of text without the text-box look (Windows' style draws a field around a focused box)
+    static readonly ControlTemplate Plain = MakePlain();
+
+    static ControlTemplate MakePlain()
+    {
+        var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
+        host.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+        host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+        host.SetValue(UIElement.FocusableProperty, false);
+        var t = new ControlTemplate(typeof(RichTextBox)) { VisualTree = host };
+        t.Seal();
+        return t;
+    }
 
     static readonly Regex Inline = new(@"\[(?<t>[^\]\n]+)\]\((?<u>https?://[^\s)]+)\)|(?<b>https?://[^\s<>()\[\]""']+[^\s<>()\[\]""'.,;:!?])|\*\*(?<s>[^*\n]+)\*\*|`(?<c>[^`\n]+)`",
                                        RegexOptions.Compiled);
@@ -39,7 +55,8 @@ public static class ChatRender
         var box = new RichTextBox
         {
             Document = doc, IsReadOnly = true, IsDocumentEnabled = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            Padding = new Thickness(0), IsTabStop = false, Cursor = Cursors.Arrow,
+            Padding = new Thickness(0), IsTabStop = false, Cursor = Cursors.Arrow, Template = Plain, FocusVisualStyle = null,
+            SelectionBrush = new SolidColorBrush(ZMark.Accent) { Opacity = 0.35 },
         };
         box.SetResourceReference(Control.ForegroundProperty, "ZText");
         var bubble = new Border { CornerRadius = new CornerRadius(16), Padding = line.Mine ? new Thickness(13, 8, 13, 8) : new Thickness(2, 4, 2, 4), Child = box };
@@ -151,6 +168,7 @@ public static class ChatRender
             "cancel_task" => "Usuwa zadanie",
             "delegate" => $"Zleca agentowi {Arg("agent")}: {Trim(Arg("task"), 50)}",
             "create_agent" => $"Tworzy agenta {Arg("name")}",
+            "ask_user" => "Pyta Cię o decyzję",
             _ => step,
         };
         return who.Length > 0 ? $"{who} · {text}" : text;
@@ -165,8 +183,8 @@ public static class ChatRender
         var found = new List<string>();
         var doc = new FlowDocument
         {
-            FontFamily = display ? Display : Text, FontSize = display ? 16 : 13.5, PagePadding = new Thickness(0),
-            FontWeight = display ? FontWeights.Light : FontWeights.Normal, LineHeight = display ? 23 : 20, TextAlignment = TextAlignment.Left,
+            FontFamily = Text, FontSize = display ? 14.5 : 13.5, PagePadding = new Thickness(0), // readable: the text face, normal weight
+            FontWeight = FontWeights.Normal, LineHeight = display ? 22 : 20, TextAlignment = TextAlignment.Left,
         };
         List? list = null;
         bool code = false;
@@ -201,7 +219,7 @@ public static class ChatRender
             if (l.Length == 0) continue;
             var heading = Regex.Match(l, @"^#{1,4}\s+(.*)$");
             var para = new Paragraph { Margin = new Thickness(0, 3, 0, 3) };
-            if (heading.Success) { para.FontWeight = FontWeights.SemiBold; para.FontSize = doc.FontSize + 1.5; l = heading.Groups[1].Value; }
+            if (heading.Success) { para.FontFamily = Typo; para.FontSize = doc.FontSize * 1.75; para.Margin = new Thickness(0, 8, 0, 0); l = heading.Groups[1].Value; }
             AddInlines(para.Inlines, l, found);
             doc.Blocks.Add(para);
         }
@@ -217,7 +235,7 @@ public static class ChatRender
             if (m.Index > at) into.Add(new Run(text[at..m.Index]));
             if (m.Groups["u"].Success) { into.Add(Link(m.Groups["t"].Value, m.Groups["u"].Value)); urls.Add(m.Groups["u"].Value); }
             else if (m.Groups["b"].Success) { into.Add(Link(Short(m.Groups["b"].Value), m.Groups["b"].Value)); urls.Add(m.Groups["b"].Value); }
-            else if (m.Groups["s"].Success) into.Add(new Bold(new Run(m.Groups["s"].Value)));
+            else if (m.Groups["s"].Success) into.Add(Strong(m.Groups["s"].Value));
             else
             {
                 var c = new Run(m.Groups["c"].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 };
@@ -227,6 +245,15 @@ public static class ChatRender
             at = m.Index + m.Length;
         }
         if (at < text.Length) into.Add(new Run(text[at..]));
+    }
+
+    // **bold**: the typography face, a size up (Gabriola is small on the line), with its ligatures
+    static Run Strong(string text)
+    {
+        var r = new Run(text) { FontFamily = Typo, FontSize = 19, FontWeight = FontWeights.SemiBold, BaselineAlignment = BaselineAlignment.Center };
+        Typography.SetStandardLigatures(r, true);
+        Typography.SetContextualAlternates(r, true);
+        return r;
     }
 
     // a bare address shows as host and a short path: github.com/anthropics/claude-plu…
@@ -314,7 +341,7 @@ public static class ChatRender
         var url = new TextBlock { Text = Short(line.Url ?? ""), FontSize = 11.5, Opacity = 0.6, TextTrimming = TextTrimming.CharacterEllipsis };
         foreach (var t in new[] { title, url }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        buttons.Children.Add(Pill("Podgląd", "Zobacz stronę asystenta w podglądzie", () => ZntchBrain.Peek(line.Url ?? "")));
+        buttons.Children.Add(Pill("Podgląd", "Zobacz tę stronę w czacie (u góry)", () => ZntchBrain.Peek(line.Url ?? "")));
         buttons.Children.Add(Pill("Otwórz jako kartę", "Ta strona staje się Twoją kartą", () => ZntchBrain.OpenAsTab(line.TabId ?? "")));
         var text = new StackPanel { Margin = new Thickness(12, 9, 12, 11) };
         text.Children.Add(new TextBlock { Text = $"Karta {ZntchBrain.Name} (w tle)", FontSize = 11, Opacity = 0.55, Foreground = Brushes.Gray });
