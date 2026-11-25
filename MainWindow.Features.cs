@@ -439,7 +439,10 @@ public partial class MainWindow
 
     static Task<CoreWebView2Environment> CreateEnv() =>
         CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "profile"),
-            new CoreWebView2EnvironmentOptions(EngineArgs + CdpArgs()) { AreBrowserExtensionsEnabled = true }); // Chrome extensions
+            new CoreWebView2EnvironmentOptions(EngineArgs + CdpArgs() + TestArgs) { AreBrowserExtensionsEnabled = true }); // Chrome extensions
+
+    // a test run (--smoke, ZNATCH_SCREEN=2) is silent: the person at the computer must never hear it
+    static string TestArgs => OnTestScreen ? " --mute-audio" : "";
 
     // ================= DevTools Protocol for Playwright / MCP (Settings → Asystent, off by default) =================
 
@@ -474,7 +477,7 @@ public partial class MainWindow
         int port = await Tor.FindPortAsync();
         if (port == 0) return null;
         _torEnv ??= CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "tor-profile"),
-            new CoreWebView2EnvironmentOptions(Tor.BrowserArgs(port)));
+            new CoreWebView2EnvironmentOptions(Tor.BrowserArgs(port) + TestArgs));
         return await _torEnv;
     }
 
