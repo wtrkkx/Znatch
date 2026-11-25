@@ -43,7 +43,7 @@ public partial class WelcomeWindow : Window
         var s = Settings.Current;
         Theme.ItemsSource = App.Themes.Where(t => ThemePicks.Contains(t.Key)).ToList();
         Theme.SelectedItem = App.Themes.FirstOrDefault(p => p.Key == s.Theme, App.Themes.First());
-        Layout.SelectedIndex = s.TopTabs ? 1 : 0;
+        Layout.SelectedIndex = s.LayoutIndex;
         var engines = new ListCollectionView(Settings.Engines.ToList());
         engines.GroupDescriptions.Add(new PropertyGroupDescription(nameof(EngineDef.Group)));
         Engine.ItemsSource = engines;
@@ -177,7 +177,7 @@ public partial class WelcomeWindow : Window
     void OnLayout(object sender, SelectionChangedEventArgs e)
     {
         if (!_ready) return;
-        Settings.Current.TopTabs = Layout.SelectedIndex == 1;
+        Settings.Current.SetLayout(Layout.SelectedIndex);
         Apply();
     }
 

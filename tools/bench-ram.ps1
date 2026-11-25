@@ -18,6 +18,7 @@ param(
     [switch]$Both,
     [int]$Settle = 60,
     [switch]$Idle,
+    [switch]$RamSaver,
     [string]$UrlFile = (Join-Path $PSScriptRoot 'bench-urls.txt')
 )
 $ErrorActionPreference = 'Stop'
@@ -30,7 +31,7 @@ function Get-Tree([int]$root) {
         $added = $false
         foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added = $true } }
     } while ($added)
-    $ids
+    , $ids # the comma keeps a one-process set a set (PowerShell would unroll it)
 }
 
 function Measure-Tree([int]$root, [string]$label) {
@@ -69,9 +70,10 @@ $tmp = Join-Path $env:TEMP ("znatch-bench-" + [guid]::NewGuid().ToString('N').Su
 
 if (-not $Browser -or $Both) {
     $data = "$tmp-znatch"; New-Item -ItemType Directory -Force $data | Out-Null
-    '{"Onboarded":true}' | Set-Content (Join-Path $data 'settings.json') -Encoding utf8 # no welcome card
+    $settings = if ($RamSaver) { '{"Onboarded":true,"RamSaver":true}' } else { '{"Onboarded":true}' } # no welcome card
+    $settings | Set-Content (Join-Path $data 'settings.json') -Encoding utf8
     $quoted = $urls | ForEach-Object { '"' + $_ + '"' }
-    $results += Run-One 'Znatch' (Resolve-Path $Exe) $quoted @{ ZNATCH_DATA = $data }
+    $results += Run-One ($(if ($RamSaver) { 'Znatch (RAM saver)' } else { 'Znatch' })) (Resolve-Path $Exe) $quoted @{ ZNATCH_DATA = $data }
     Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($Browser) {

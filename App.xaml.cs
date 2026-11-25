@@ -58,6 +58,7 @@ public partial class App : Application
         BrowserImport.SelfCheck();
         Ai.SelfCheck();
         Privacy.SelfCheck();
+        Bookmarks.SelfCheck();
         Extensions.SelfCheck();
         Commands.SelfCheck();
         // a hover or press animation that can't find its target must not close the browser with all its tabs:
@@ -83,14 +84,19 @@ public partial class App : Application
     // lightness steps look even. Dark mode depth: the higher a surface sits, the lighter it is.
     static string? _applied;
 
+    // the space you're in can have its own theme; null = the one from Settings
+    public static string? ThemeOverride { get; set; }
+    public static string EffectiveTheme => ThemeOverride is { } o && Themes.ContainsKey(o) ? o : Settings.Current.Theme;
+
     // returns false (and touches nothing) when the effective theme is already applied: replacing the theme
     // restyles every control, which made the whole UI jump on any unrelated settings change
     public static bool ApplyTheme()
     {
-        var key = Settings.Current.Theme + (Settings.Current.Theme == "system" || !Themes.ContainsKey(Settings.Current.Theme) ? "|" + SystemDark() : "");
+        var name = EffectiveTheme;
+        var key = name + (name == "system" || !Themes.ContainsKey(name) ? "|" + SystemDark() : "");
         if (key == _applied) return false;
         _applied = key;
-        var t = Resolve(Settings.Current.Theme);
+        var t = Resolve(name);
         Dark = !t.Light;
         Current.ThemeMode = Dark ? ThemeMode.Dark : ThemeMode.Light; // Fluent controls (combo, menus) follow
         var r = Current.Resources;

@@ -123,11 +123,14 @@ public partial class MainWindow
             if ((p - _pressAt).Length < 14 || _pressTab.IsStart) return;
             _dragging = true;
             ((UIElement)sender).CaptureMouse(); // keep getting the mouse while it is over the page
+            BuildMarks(); // the bookmarks section shows as a drop target while you drag
         }
-        bool over = OverHost(p);
+        bool over = OverHost(p), marks = OverMarks(p);
         DropPop.Width = Host.ActualWidth; DropPop.Height = Host.ActualHeight;
         DropPop.IsOpen = over;
-        Cursor = over ? Cursors.Hand : null;
+        MarksBox.SetResourceReference(Border.BorderBrushProperty, marks ? "ZAccent" : "ZStroke");
+        MarksBox.SetResourceReference(Border.BackgroundProperty, marks ? "ZTint" : "ZHover");
+        Cursor = over || marks ? Cursors.Hand : null;
     }
 
     // true when the press ended a drag (so it isn't also a click)
@@ -140,7 +143,10 @@ public partial class MainWindow
         DropPop.IsOpen = false;
         Cursor = null;
         ((UIElement)sender).ReleaseMouseCapture();
-        if (tab != null && OverHost(e.GetPosition(this))) AddPane(tab);
+        var at = e.GetPosition(this);
+        if (tab != null && OverMarks(at)) BookmarkTab(tab);
+        else if (tab != null && OverHost(at)) AddPane(tab);
+        EndMarksDrop();
         return true;
     }
 
@@ -151,6 +157,14 @@ public partial class MainWindow
         _pressTab = null;
         DropPop.IsOpen = false;
         Cursor = null;
+        EndMarksDrop();
+    }
+
+    void EndMarksDrop()
+    {
+        MarksBox.BorderBrush = Brushes.Transparent;
+        MarksBox.Background = Brushes.Transparent;
+        BuildMarks();
     }
 
     bool OverHost(Point p) => new Rect(Host.TranslatePoint(new Point(), this), Host.RenderSize).Contains(p);

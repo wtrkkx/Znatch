@@ -35,7 +35,7 @@ public static class Scripts
 
     // Shift+click on a link: preview it in a floating card instead of navigating (Search's page preview)
     public const string Peek = """
-    addEventListener('click', e => {
+    if (window.top === window) addEventListener('click', e => {
       if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.altKey || e.metaKey) return;
       const a = e.target.closest && e.target.closest('a[href]');
       if (!a || !/^https?:/i.test(a.href)) return;

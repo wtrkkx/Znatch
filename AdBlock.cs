@@ -38,8 +38,11 @@ public static partial class AdBlock
     public static int AdCount => _ads.Count;
     public static int TrackerCount => _trackers.Count;
 
+    public static bool Loaded { get; private set; }
+
     public static async Task LoadAsync()
     {
+        Loaded = true;
         try
         {
             bool fresh = File.Exists(AdCache) && File.Exists(TrackerCache);

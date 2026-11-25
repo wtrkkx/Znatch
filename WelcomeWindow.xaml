@@ -118,6 +118,7 @@
                                              Background="Transparent" BorderThickness="0" SelectionChanged="OnLayout">
                                         <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
                                         <ListBoxItem Content="Po lewej" />
+                                        <ListBoxItem Content="Pływający" />
                                         <ListBoxItem Content="Na górze" />
                                     </ListBox>
                                 </Border>

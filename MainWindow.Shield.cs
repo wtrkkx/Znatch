@@ -66,6 +66,7 @@ public partial class MainWindow
         else if (sender == AllAds) S.AdBlock = AllAds.IsChecked == true;
         else if (sender == AllTracking) S.AntiTracking = AllTracking.IsChecked == true;
         if (!t.Private || sender == AllAds || sender == AllTracking) S.Save();
+        if ((S.AdBlock || S.AntiTracking) && !AdBlock.Loaded) _ = AdBlock.LoadAsync();
         if (sender == AllTracking) foreach (var x in _tabs) if (x.View?.CoreWebView2 is { } c) ApplyProfile(x, c);
         t.View?.CoreWebView2?.Reload();
         FillShield(t);

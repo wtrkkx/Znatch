@@ -1,0 +1,23 @@
+﻿
+run                                    processes privateMB wsMB commitMB
+---                                    --------- --------- ---- --------
+Znatch (RAM saver), 10 tabs, after 60s        12       548 1082     1039
+Znatch (RAM saver), after 6 min (idle)         9       483 1015      744
+
+
+
+
+run       : Znatch (RAM saver), 10 tabs, after 60s
+processes : 12
+privateMB : 548
+wsMB      : 1082
+commitMB  : 1039
+
+run       : Znatch (RAM saver), after 6 min (idle)
+processes : 9
+privateMB : 483
+wsMB      : 1015
+commitMB  : 744
+
+
+

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -32,7 +32,7 @@ public partial class SettingsWindow : Window
         CardBox.MaxHeight = Math.Max(200, Height - (Height > 520 ? 80 : 24));
 
         var s = Settings.Current;
-        Layout.SelectedIndex = s.TopTabs ? 1 : 0;
+        Layout.SelectedIndex = s.LayoutIndex;
         var themes = new ListCollectionView(App.Themes.ToList());
         themes.GroupDescriptions.Add(new PropertyGroupDescription("Value.Group"));
         Theme.ItemsSource = themes;
@@ -226,7 +226,7 @@ public partial class SettingsWindow : Window
     {
         if (!_ready) return;
         var s = Settings.Current;
-        s.TopTabs = Layout.SelectedIndex == 1;
+        if (sender == Layout) s.SetLayout(Layout.SelectedIndex); // other controls must not reset Folded
         var before = s.Theme;
         if (Theme.SelectedItem is KeyValuePair<string, ThemeDef> t) s.Theme = t.Key;
         if (Engine.SelectedItem is EngineDef en) s.Engine = en.Name;

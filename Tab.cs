@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
@@ -30,7 +30,27 @@ public sealed class Tab : INotifyPropertyChanged
     public bool IsStart => _url.Length == 0;
 
     // on screen (active tab, or the other half of split view)
-    public bool IsShown { get => _shown; set => Set(ref _shown, value); }
+    public bool IsShown { get => _shown; set { if (Set(ref _shown, value)) On(nameof(GroupFolded)); } }
+
+    // tab group: the tabs of one group are listed together under its header
+    TabGroup? _group;
+    readonly Solo _solo = new();
+    public TabGroup? Group
+    {
+        get => _group;
+        set
+        {
+            if (_group == value) return;
+            if (_group != null) _group.PropertyChanged -= OnGroupChanged;
+            _group = value;
+            if (_group != null) _group.PropertyChanged += OnGroupChanged;
+            On(nameof(Group)); On(nameof(GroupKey)); On(nameof(InGroup)); On(nameof(GroupFolded));
+        }
+    }
+    public object GroupKey => (object?)_group ?? _solo;
+    public bool InGroup => _group != null;
+    public bool GroupFolded => _group?.Collapsed == true && !_shown; // a folded group hides its tabs, never the one on screen
+    void OnGroupChanged(object? s, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(TabGroup.Collapsed)) On(nameof(GroupFolded)); }
 
     bool _loading, _closing;
     // page is loading: the glyph gets a spinner (feedback well under 400 ms)
@@ -40,7 +60,7 @@ public sealed class Tab : INotifyPropertyChanged
 
     // null = asleep: restored or discarded tab that costs no RAM until clicked
     public WebView2? View { get => _view; set { Set(ref _view, value); On(nameof(Asleep)); } }
-    public bool Asleep => _view == null;
+    public bool Asleep => _view == null || _suspended; // released, or frozen in the background
 
     public ImageSource? Icon { get => _icon; set { Set(ref _icon, value); On(nameof(HasIcon)); } }
     public System.Windows.Media.Imaging.BitmapSource? RawIcon { get; set; } // as the site sent it; Icon is the themed copy
@@ -76,7 +96,15 @@ public sealed class Tab : INotifyPropertyChanged
     public int CleanedLinks { get; set; } // addresses that lost their tracking tags on this page
     public string? CleanedTo { get; set; } // the cleaned address being loaded now
     public DateTime LastActive { get; set; } = DateTime.Now;
-    public bool Suspended { get; set; }
+    // where the page was scrolled to, kept when its WebView is released and put back when it wakes
+    public double ScrollX { get; set; }
+    public double ScrollY { get; set; }
+    public bool RestoreScroll { get; set; }
+    public bool Rewake { get; set; } // next load brings back a released page: not a new visit
+    bool _suspended, _agent;
+    public bool Suspended { get => _suspended; set { if (Set(ref _suspended, value)) On(nameof(Asleep)); } }
+    // the built-in agent is working in this tab (shown on the tab; the agent's stop button ends it)
+    public bool AgentControlled { get => _agent; set => Set(ref _agent, value); }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     void On(string n) => PropertyChanged?.Invoke(this, new(n));
@@ -89,7 +117,7 @@ public sealed class Tab : INotifyPropertyChanged
     }
 }
 
-public record SavedTab(string Url, string Title, bool Pinned = false, string Space = "main");
+public record SavedTab(string Url, string Title, bool Pinned = false, string Space = "main", double ScrollY = 0, string? Group = null);
 // Split: old single split partner (0.5 and before); Panes: every page on screen, in order
-public record Session(List<SavedTab> Tabs, int Active, int Split = -1, List<int>? Panes = null);
+public record Session(List<SavedTab> Tabs, int Active, int Split = -1, List<int>? Panes = null, List<TabGroup>? Groups = null);
 public record Suggestion(string Title, string Sub, Tab? Tab, string? Url);

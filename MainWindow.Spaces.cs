@@ -64,6 +64,9 @@ public partial class MainWindow
             el.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(200)));
         }
         var sp = CurrentSpace;
+        App.ThemeOverride = sp.Theme; // the space's own theme, if it has one
+        BuildMarks();
+        OnSettingsChanged();
         ShowToast(sp.Glyph, sp.Fresh ? $"{sp.Name} · osobny profil" : sp.Name);
     }
 
@@ -104,6 +107,16 @@ public partial class MainWindow
         BuildSpaceBar();
     }
 
+    void SetSpaceTheme(SpaceDef sp, string? theme)
+    {
+        int i = S.Spaces.FindIndex(x => x.Id == sp.Id);
+        if (i < 0) return;
+        S.Spaces[i] = S.Spaces[i] with { Theme = theme };
+        S.Save();
+        if (sp.Id == _space) { App.ThemeOverride = theme; OnSettingsChanged(); }
+        BuildSpaceBar();
+    }
+
     // its tabs move to the first space; a fresh space's own profile (logins, cookies) is deleted
     void RemoveSpace(SpaceDef sp)
     {
@@ -114,6 +127,8 @@ public partial class MainWindow
             if (sp.Fresh) Unload(t); // wakes again in the shared profile
             t.Space = home.Id;
         }
+        foreach (var g in _groups.Where(g => g.Space == sp.Id)) g.Space = home.Id;
+        Znatch.Bookmarks.MoveSpace(sp.Id, home.Id);
         if (sp.Fresh) _ = DeleteProfile("space-" + sp.Id);
         S.Spaces.RemoveAll(x => x.Id == sp.Id);
         _spaceState.Remove(sp.Id);
@@ -128,6 +143,8 @@ public partial class MainWindow
         bool otherProfile = (SpaceById(t.Space)?.Fresh ?? false) || sp.Fresh;
         if (otherProfile) Unload(t);
         bool wasShown = _panes.Remove(t);
+        t.Group = null; // groups live in one space
+        DropEmptyGroups();
         t.Space = sp.Id;
         RefreshTabViews();
         if (t == _active)
@@ -204,6 +221,17 @@ public partial class MainWindow
             icons.Items.Add(mi);
         }
         m.Items.Add(icons);
+        var themes = new MenuItem { Header = "Motyw przestrzeni" };
+        var global = new MenuItem { Header = "Jak wszędzie (Ustawienia)", IsCheckable = true, IsChecked = sp.Theme == null };
+        global.Click += (_, _) => SetSpaceTheme(sp, null);
+        themes.Items.Add(global);
+        foreach (var (key, def) in App.Themes.Where(x => x.Key != "system"))
+        {
+            var mi = new MenuItem { Header = def.Name, IsCheckable = true, IsChecked = sp.Theme == key };
+            mi.Click += (_, _) => SetSpaceTheme(sp, key);
+            themes.Items.Add(mi);
+        }
+        m.Items.Add(themes);
         if (S.Spaces.Count > 1 && sp.Id != S.Spaces[0].Id)
             Item(m, sp.Fresh ? "Usuń (karty i dane logowania tej przestrzeni)" : "Usuń (karty przejdą do pierwszej)", () => RemoveSpace(sp));
         m.Opened += (_, _) => { box.Focus(); box.SelectAll(); };

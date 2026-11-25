@@ -475,6 +475,44 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
+        <Dock x:Key="GroupHeaderDock">Top</Dock>
+        <Visibility x:Key="TopVis">Collapsed</Visibility>
+        <DataTemplate DataType="{x:Type local:Solo}" />
+        <DataTemplate DataType="{x:Type local:TabGroup}">
+            <Button Style="{StaticResource Row}" Click="OnGroupClick" ContextMenuOpening="OnGroupMenu" Padding="10,5" Margin="2,4,2,1"
+                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Kliknij, by zwinąć lub rozwinąć · prawy klik: nazwa, kolor"
+                    AutomationProperties.Name="{Binding Name}">
+                <Button.ContextMenu><ContextMenu /></Button.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="10" Height="10" CornerRadius="3" Background="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Chev" Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8" Margin="8,0,0,0" Opacity="0.5" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Collapsed}" Value="True">
+                    <Setter TargetName="Chev" Property="Text" Value="&#xE76C;" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- a page row with its icon: sidebar bookmarks and the start page's recent pages -->
+        <DataTemplate x:Key="MarkRow" DataType="{x:Type local:SideMark}">
+                                        <Button Style="{StaticResource Row}" Click="OnMarkClick" ContextMenuOpening="OnMarkMenu" ToolTip="{Binding Url}"
+                                                Padding="10,5" AutomationProperties.Name="{Binding Title}">
+                                            <Button.ContextMenu><ContextMenu /></Button.ContextMenu>
+                                            <DockPanel>
+                                                <Grid DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0">
+                                                    <Border CornerRadius="5" Background="{DynamicResource ZHover}" Visibility="{Binding NoIconVisibility}">
+                                                        <TextBlock Text="{Binding Letter}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <Image Source="{Binding Icon}" Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                </Grid>
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                        </Button>
+                                    </DataTemplate>
+
         <!-- one template for every tab; pinned tabs become round tiles with their icon or letter -->
         <DataTemplate x:Key="TabTemplate" DataType="{x:Type local:Tab}">
             <Grid x:Name="Root" Height="{DynamicResource TabH}" Width="{DynamicResource TabW}" Margin="1" Background="Transparent" Cursor="Hand"
@@ -499,6 +537,8 @@
                 <!-- raised: lighter surface + lit top rim and shaded bottom edge (one light source, from above) -->
                 <Border x:Name="Active" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZActive}"
                         BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" Opacity="0" />
+                <Border x:Name="GroupLineV" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="0,7" Background="{Binding Group.Brush}" Visibility="Collapsed" />
+                <Border x:Name="GroupLineH" Height="2.5" CornerRadius="1.25" VerticalAlignment="Bottom" Margin="10,0,10,1" Background="{Binding Group.Brush}" Visibility="Collapsed" />
                 <Grid x:Name="PillHost">
                     <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource ZAccent}"
                             HorizontalAlignment="Left" Margin="4,0,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5"
@@ -526,6 +566,9 @@
                         </Path>
                     </Grid>
                     <!-- 26px hit area around a 20px visual; 10px glyph matches the 13px title weight -->
+                    <TextBlock x:Name="AgentMark" DockPanel.Dock="Right" Text="&#xE99A;" FontFamily="{StaticResource Icons}" FontSize="12"
+                               Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"
+                               ToolTip="Agent steruje tą kartą" />
                     <Button x:Name="CloseBtn" DockPanel.Dock="Right" Content="&#xE711;" FontSize="10" Width="28" Height="28"
                             Padding="4" Style="{StaticResource Ghost}" Click="OnCloseClick" Opacity="0"
                             ToolTip="{DynamicResource CloseTip}" AutomationProperties.Name="Zamknij kartę" />
@@ -712,6 +755,18 @@
                     <Setter TargetName="Content" Property="Margin" Value="15,0,0,0" />
                     <Setter TargetName="Glyph" Property="Margin" Value="0" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding AgentControlled}" Value="True">
+                    <Setter TargetName="AgentMark" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Active" Property="BorderBrush" Value="{DynamicResource ZAccent}" />
+                    <Setter TargetName="Active" Property="Opacity" Value="1" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding InGroup}" Value="True">
+                    <Setter TargetName="GroupLineV" Property="Visibility" Value="{DynamicResource PillVis}" />
+                    <Setter TargetName="GroupLineH" Property="Visibility" Value="{DynamicResource TopVis}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding GroupFolded}" Value="True">
+                    <Setter TargetName="Root" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding HasBadge}" Value="True">
                     <Setter TargetName="Num" Property="Visibility" Value="Visible" />
                     <Setter TargetName="CloseBtn" Property="Visibility" Value="Hidden" />
@@ -730,6 +785,15 @@
     </Window.Resources>
 
     <Grid x:Name="Frame">
+        <!-- floating layout: the sidebar itself moves in here and slides over the page (the page is its own window) -->
+        <Popup x:Name="FloatPop" PlacementTarget="{Binding ElementName=Frame}" Placement="Relative" AllowsTransparency="True"
+               StaysOpen="True" PopupAnimation="None" Focusable="False">
+            <Border x:Name="FloatCard" Margin="6,0,18,18" CornerRadius="14" Background="{DynamicResource ZBg}"
+                    BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                <Border.RenderTransform><TranslateTransform x:Name="FloatSlide" /></Border.RenderTransform>
+                <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="0" Opacity="0.35" /></Border.Effect>
+            </Border>
+        </Popup>
         <DockPanel x:Name="RootDock">
             <DockPanel x:Name="Strip">
                 <DockPanel.RenderTransform><TranslateTransform /></DockPanel.RenderTransform>
@@ -909,6 +973,24 @@
                             AutomationProperties.Name="Ustawienia" />
                 </StackPanel>
 
+                <!-- bookmarks of this space; drop a tab here to bookmark it -->
+                <Border x:Name="MarksBox" Margin="9,0,9,6" CornerRadius="12" Padding="0,0,0,4" BorderThickness="1" BorderBrush="Transparent"
+                        Background="Transparent" Visibility="Collapsed">
+                    <StackPanel>
+                        <Button Style="{StaticResource Row}" Click="OnMarksToggle" Padding="10,4" AutomationProperties.Name="Zwiń lub rozwiń zakładki">
+                            <DockPanel>
+                                <TextBlock x:Name="MarksChevron" DockPanel.Dock="Right" FontFamily="{StaticResource Icons}" FontSize="9" Opacity="0.5" VerticalAlignment="Center" />
+                                <TextBlock Text="Zakładki" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" />
+                            </DockPanel>
+                        </Button>
+                        <TextBlock x:Name="MarksEmpty" Text="Upuść tu kartę, by dodać zakładkę" FontSize="11.5" Margin="12,2,10,6"
+                                   Foreground="{DynamicResource ZMuted}" TextWrapping="Wrap" Visibility="Collapsed" />
+                        <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsControl x:Name="MarksList" Focusable="False" ItemTemplate="{StaticResource MarkRow}" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
                 <Button x:Name="NewTabRow" Style="{StaticResource Row}" Click="OnNewTabClick"
                                 AutomationProperties.Name="Nowa karta">
                             <StackPanel Orientation="Horizontal">
@@ -919,7 +1001,26 @@
                         </Button>
 
                 <ScrollViewer x:Name="TabScroll" PreviewMouseWheel="OnTabWheel" Focusable="False">
-                    <ItemsControl x:Name="TabsList" ItemTemplate="{StaticResource TabTemplate}" Focusable="False" />
+                    <ItemsControl x:Name="TabsList" ItemTemplate="{StaticResource TabTemplate}" Focusable="False">
+                        <ItemsControl.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <DockPanel>
+                                                        <ContentPresenter DockPanel.Dock="{DynamicResource GroupHeaderDock}" Content="{Binding Name}" />
+                                                        <ItemsPresenter />
+                                                    </DockPanel>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
+                            </GroupStyle>
+                        </ItemsControl.GroupStyle>
+                    </ItemsControl>
                 </ScrollViewer>
             </DockPanel>
 
@@ -987,6 +1088,12 @@
                 <Grid x:Name="StartPage" Grid.ColumnSpan="3" Grid.RowSpan="3" Margin="1" ClipToBounds="True" Visibility="Collapsed"
                       IsVisibleChanged="OnStartVisible">
                     <StackPanel x:Name="StartBody" VerticalAlignment="Center" MaxWidth="660" Margin="24,-40,24,0">
+                        <!-- light widgets: the time and date, refreshed only while the start page is on screen -->
+                        <StackPanel x:Name="ClockBox" HorizontalAlignment="Center" Margin="0,0,0,18">
+                            <TextBlock x:Name="StartClock" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="54" FontWeight="Light"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock x:Name="StartDate" FontSize="13" HorizontalAlignment="Center" Foreground="{DynamicResource ZMuted}" />
+                        </StackPanel>
                         <!-- a small quiet mark; the search box is the hero, not the logo -->
                         <Path x:Name="StartLogo" Data="{StaticResource ZLogo}" Stroke="{DynamicResource ZText}" StrokeThickness="3.2" Opacity="0.85"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -1112,6 +1219,10 @@
                             <TextBlock Text="Skróty" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
                             <ItemsControl x:Name="TopSites" HorizontalAlignment="Center" Focusable="False"
                                           ItemTemplate="{StaticResource SiteTemplate}" ItemsPanel="{StaticResource Wrap}" />
+                        </StackPanel>
+                        <StackPanel x:Name="RecentBox" Margin="0,18,0,0">
+                            <TextBlock Text="Ostatnio odwiedzane" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,2" />
+                            <ItemsControl x:Name="StartRecent" Focusable="False" ItemTemplate="{StaticResource MarkRow}" MaxWidth="520" />
                         </StackPanel>
                         <StackPanel x:Name="BookmarksBox" Margin="0,18,0,0">
                             <TextBlock Text="Zakładki" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />

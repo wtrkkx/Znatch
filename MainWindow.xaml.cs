@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -24,8 +24,11 @@ public partial class MainWindow : Window
     // Low RAM: background tabs get a low memory target at once, are suspended after 5 min
     // and fully unloaded (WebView2 disposed, only URL kept) after 30 min.
     // Spared: tabs playing audio and sites marked "keep awake".
-    static readonly TimeSpan SuspendAfter = TimeSpan.FromMinutes(5);
-    static readonly TimeSpan DiscardAfter = TimeSpan.FromMinutes(30);
+    // Background tabs: a low memory target at once, frozen (TrySuspend) after a minute, released (WebView
+    // disposed, address and scroll kept) after 15 minutes, and never more than 6 awake. RAM saver: 10 s, 2 min, 2.
+    static TimeSpan SuspendAfter => S.RamSaver ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(1);
+    static TimeSpan DiscardAfter => S.RamSaver ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(15);
+    static int MaxAwake => S.RamSaver ? 2 : 6;
 
     enum Mode { Normal, NewTab, NewPrivate, FindTab, History }
 
@@ -33,7 +36,7 @@ public partial class MainWindow : Window
 
     readonly ObservableCollection<Tab> _tabs = [];
     readonly Stack<SavedTab> _closed = new();
-    readonly DispatcherTimer _sleeper = new() { Interval = TimeSpan.FromMinutes(1) };
+    readonly DispatcherTimer _sleeper = new() { Interval = TimeSpan.FromSeconds(10) };
     Task<CoreWebView2Environment>? _env;
     Tab? _active;       // gets page commands and keyboard focus
     Mode _mode;
@@ -50,11 +53,14 @@ public partial class MainWindow : Window
         TabsList.ItemsSource = Live(pinned: false);
         _sleeper.Tick += OnSleeperTick;
         _keyPoll.Tick += OnKeyPoll;
+        _clock.Tick += (_, _) => TickClock();
+        Znatch.Bookmarks.Changed += () => { BuildMarks(); if (StartPage.IsVisible) UpdateStart(); };
         Activated += (_, _) => { _keyPoll.Start(); UpdateStoreBar(); };
         LocationChanged += (_, _) =>
         {
             HideAsk();
             if (_storeBar is { IsOpen: true } bar) { bar.IsOpen = false; bar.IsOpen = true; } // follows the window
+            Refloat();
         };
         AlignHint(StartInput, StartHint);
         AlignHint(Address, Hint);
@@ -70,6 +76,13 @@ public partial class MainWindow : Window
     {
         var v = new ListCollectionView(_tabs) { Filter = o => ((Tab)o).Pinned == pinned && ((Tab)o).Space == _space, IsLiveFiltering = true };
         v.LiveFilteringProperties.Add(nameof(Tab.Pinned));
+        if (!pinned)
+        {
+            // each group under one header; an ungrouped tab is its own "group" without a header, so order stays as is
+            v.GroupDescriptions.Add(new PropertyGroupDescription(nameof(Tab.GroupKey)));
+            v.IsLiveGrouping = true;
+            v.LiveGroupingProperties.Add(nameof(Tab.GroupKey));
+        }
         return v;
     }
 
@@ -91,8 +104,10 @@ public partial class MainWindow : Window
         _space = SpaceById(S.Space)?.Id ?? S.Spaces[0].Id;
         if (s is { Tabs.Count: > 0 })
         {
+            if (s.Groups != null) _groups.AddRange(s.Groups);
             foreach (var x in s.Tabs)
-                _tabs.Add(new Tab { Url = x.Url, Title = x.Title, Pinned = x.Pinned, Space = SpaceById(x.Space)?.Id ?? S.Spaces[0].Id });
+                _tabs.Add(new Tab { Group = _groups.FirstOrDefault(g => g.Id == x.Group), Url = x.Url, Title = x.Title, Pinned = x.Pinned, Space = SpaceById(x.Space)?.Id ?? S.Spaces[0].Id,
+                                    ScrollY = x.ScrollY, RestoreScroll = x.ScrollY > 0, Rewake = true });
             var lead = s.Active >= 0 && s.Active < _tabs.Count ? _tabs[s.Active] : null;
             if (lead != null) _space = lead.Space; // the space you left it in
             Tab.CurrentSpace = _space;
@@ -112,10 +127,12 @@ public partial class MainWindow : Window
         else { Tab.CurrentSpace = _space; RefreshTabViews(); }
         // command line: "Znatch.exe https://a.pl https://b.pl" opens each as a tab (also used by tools/bench-ram.ps1)
         foreach (var url in UrlArgs()) Open(url);
+        App.ThemeOverride = CurrentSpace.Theme;
+        if (App.ThemeOverride != null) OnSettingsChanged();
         BuildSpaceBar();
         BuildRail();
         _sleeper.Start();
-        _ = AdBlock.LoadAsync();
+        if (S.AdBlock || S.AntiTracking) _ = AdBlock.LoadAsync(); // the lists (~10 MB) only when something uses them
         // first start: the welcome screen, once (finishing or skipping marks it done)
         if (!S.Onboarded)
             Dispatcher.InvokeAsync(() => new WelcomeWindow(this, OnSettingsChanged).ShowDialog(), DispatcherPriority.ApplicationIdle);
@@ -132,14 +149,22 @@ public partial class MainWindow : Window
         History.Flush();
     }
 
+    string? _savedSession;
+
     void SaveSession()
     {
         var keep = AllOrdered().Where(t => !t.Private && !t.IsStart).ToList(); // private and Tor tabs leave no trace
         int Ix(Tab? t) => t == null ? -1 : keep.IndexOf(t);
-        Store.Save("session.json", new Session(
+        var session = new Session(
             // the first page on screen that is kept (a new or private tab in front isn't), or none
-            [.. keep.Select(t => new SavedTab(t.Url, t.Title, t.Pinned, t.Space))], _panes.Select(Ix).FirstOrDefault(i => i >= 0, -1),
-            Panes: IsSplit ? [.. _panes.Select(Ix).Where(i => i >= 0)] : null));
+            [.. keep.Select(t => new SavedTab(t.Url, t.Title, t.Pinned, t.Space, Math.Round(t.ScrollY), t.Group?.Id))], _panes.Select(Ix).FirstOrDefault(i => i >= 0, -1),
+            Panes: IsSplit ? [.. _panes.Select(Ix).Where(i => i >= 0)] : null,
+            Groups: [.. _groups.Where(g => keep.Any(t => t.Group == g))]);
+        // the sleeper saves every 10 s: only write when something changed
+        var json = JsonSerializer.Serialize(session);
+        if (json == _savedSession) return;
+        _savedSession = json;
+        Store.Save("session.json", session);
     }
 
     // ---------- tabs ----------
@@ -152,13 +177,21 @@ public partial class MainWindow : Window
         return t;
     }
 
-    void Insert(Tab t) => _tabs.Insert(_active == null ? _tabs.Count : _tabs.IndexOf(_active) + 1, t);
+    void Insert(Tab t)
+    {
+        int at = _active == null ? _tabs.Count : _tabs.IndexOf(_active) + 1;
+        var g = t.Group ?? _active?.Group; // a group stays one run of tabs
+        if (g != null && _tabs.Any(x => x.Group == g && x != t))
+            at = _tabs.IndexOf(_tabs.Last(x => x.Group == g && x != t)) + 1;
+        _tabs.Insert(at, t);
+    }
 
     async void Activate(Tab? t)
     {
         if (t == null) return;
         if (_active != null) _active.LastActive = DateTime.Now;
         HideAsk();
+        if (t.Group is { Collapsed: true } fg) fg.Collapsed = false;
         if (!_panes.Contains(t)) { _panes.Clear(); _panes.Add(t); } // a tab not on screen replaces the split
         _active = t;
         t.LastActive = DateTime.Now;
@@ -177,7 +210,9 @@ public partial class MainWindow : Window
     {
         foreach (var t in _tabs)
         {
-            t.IsShown = _panes.Contains(t);
+            bool shown = _panes.Contains(t);
+            if (t.IsShown && !shown) { t.LastActive = DateTime.Now; RememberScroll(t); } // leaving the screen: its scroll is kept for later
+            t.IsShown = shown;
             if (t.View is { } v) Place(t, v);
         }
         LayoutPanes(); // the outlined pane receives page commands
@@ -247,7 +282,7 @@ public partial class MainWindow : Window
         ApplyProfile(t, core);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Peek); // Shift+click a link → preview
         if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
-        if (!t.Tor) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
+        if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
         RegisterDark(t, core);
         core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
 
@@ -287,14 +322,26 @@ public partial class MainWindow : Window
                 return;
             }
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) t.NavHost = u.Host;
+            if (!e.IsRedirected && !t.RestoreScroll) t.ScrollX = t.ScrollY = 0; // a new page starts at the top
             t.Loading = true; // spinner shows at once: feedback well under the 400 ms Doherty threshold
             if (t == _askTab) HideAsk();
             t.Capturing = t.Picking = false; // a new page can't answer an overlay the old one showed
         };
-        core.NavigationCompleted += (_, e) =>
+        core.NavigationCompleted += async (_, e) =>
         {
             t.Loading = false;
-            if (e.IsSuccess && !t.Private) History.Add(core.Source, t.Title); // one visit per real navigation
+            bool rewake = t.Rewake;
+            t.Rewake = false;
+            if (e.IsSuccess && !t.Private) History.Add(core.Source, t.Title, visit: !rewake); // one visit per real navigation
+            bool restore = t.RestoreScroll;
+            t.RestoreScroll = false;
+            if (restore && e.IsSuccess)
+            {
+                var to = $"scrollTo({t.ScrollX:0},{t.ScrollY:0})";
+                Run(t, to);
+                await Task.Delay(900); // pages that build themselves late: once more
+                Run(t, to);
+            }
         };
         core.NewWindowRequested += (_, e) =>
         {
@@ -309,7 +356,7 @@ public partial class MainWindow : Window
             // give the page a real new window (keeps window.opener, so sign-in pop-ups work), shown as a tab
             // same network and profile as the opener: WebView2 can only adopt a window from its own environment,
             // and a Tor page's popup must never load outside Tor
-            var nt = new Tab { Url = e.Uri, Title = e.Uri, Private = t.Private, Tor = t.Tor, Space = t.Space, Pending = (e, e.GetDeferral()) };
+            var nt = new Tab { Url = e.Uri, Title = e.Uri, Private = t.Private, Tor = t.Tor, Space = t.Space, Group = t.Group, Pending = (e, e.GetDeferral()) };
             Insert(nt);
             // a page in another space opened it: it waits there, it doesn't pull you over
             if (t.Space == _space) Activate(nt); else _ = Wake(nt);
@@ -404,9 +451,10 @@ public partial class MainWindow : Window
         t.Icon = icon; // keep the favicon on screen while it folds away
         t.Loading = false;
         var removal = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(260) };
-        removal.Tick += (_, _) => { removal.Stop(); _tabs.Remove(t); };
+        removal.Tick += (_, _) => { removal.Stop(); _tabs.Remove(t); t.Group = null; DropEmptyGroups(); };
         removal.Start();
         if (t.Pending is { } p) { p.Req.Handled = true; p.Deferral.Complete(); t.Pending = null; }
+        if (t.Tor && !_tabs.Any(x => x != t && x.Tor && !x.Closing)) _torEnv = null; // the Tor engine goes with its last tab
 
         int pane = _panes.IndexOf(t);
         if (IsSplit && pane >= 0)
@@ -433,6 +481,27 @@ public partial class MainWindow : Window
         t.Pinned = c.Pinned;
     }
 
+    // a background tab gives its WebView back; address and scroll stay, it loads again when you come back
+    void Release(Tab t)
+    {
+        if (t.View == null || t.IsShown || t.Loading) return;
+        t.RestoreScroll = t.ScrollY > 0 || t.ScrollX > 0;
+        t.Rewake = true; // its reload is no new visit
+        Unload(t);
+    }
+
+    // remember where a page is scrolled to while it's still running (before it sleeps or is released)
+    async void RememberScroll(Tab t)
+    {
+        if (t.View?.CoreWebView2 is not { } c || t.Suspended) return;
+        try
+        {
+            var r = JsonSerializer.Deserialize<double[]>(await c.ExecuteScriptAsync("[scrollX, scrollY]"));
+            if (r is { Length: 2 }) { t.ScrollX = r[0]; t.ScrollY = r[1]; }
+        }
+        catch (Exception ex) when (ex is JsonException or COMException or InvalidOperationException) { }
+    }
+
     void Unload(Tab t)
     {
         if (t.View is not { } v) return;
@@ -445,18 +514,22 @@ public partial class MainWindow : Window
 
     async void OnSleeperTick(object? sender, EventArgs e)
     {
-        foreach (var t in _tabs.ToList())
+        // tabs that may sleep: in the background, not playing sound, not marked "keep awake"
+        var sleepy = _tabs.Where(t => !t.IsShown && !t.Closing && !t.Loading && t.View?.CoreWebView2 is { } c && !c.IsDocumentPlayingAudio
+                                      && !S.AwakeHosts.Contains(t.Host)).OrderByDescending(t => t.LastActive).ToList();
+        for (int i = 0; i < sleepy.Count; i++)
         {
-            if (t.IsShown || t.View?.CoreWebView2 is not { } c || c.IsDocumentPlayingAudio || S.AwakeHosts.Contains(t.Host))
-                continue;
+            var t = sleepy[i];
+            if (t.View?.CoreWebView2 is not { } c) continue;
             var idle = DateTime.Now - t.LastActive;
-            if (idle > DiscardAfter) Unload(t);
+            if (i >= MaxAwake || idle > DiscardAfter) Release(t); // beyond the awake limit, or long unused
             else if (idle > SuspendAfter && !t.Suspended)
             {
                 try { t.Suspended = await c.TrySuspendAsync(); }
                 catch (Exception) { } // tab closed or shown meanwhile
             }
         }
+        foreach (var t in _panes) RememberScroll(t); // the session keeps scroll at most one tick old
         SaveSession(); // also survive crashes, not just clean exits
         History.Flush();
         SleepPanels();
@@ -713,6 +786,8 @@ public partial class MainWindow : Window
         int i = group.IndexOf(_active), j = i + step;
         if (j < 0 || j >= group.Count) return;
         _tabs.Move(_tabs.IndexOf(_active), _tabs.IndexOf(group[j]));
+        _active.Group = group[j].Group;
+        DropEmptyGroups();
     }
 
     async void Run(string js)
@@ -765,6 +840,8 @@ public partial class MainWindow : Window
         turn.BeginAnimation(RotateTransform.AngleProperty, null);
         turn.Angle = top ? 90 : 0;
 
+        DockPanel.SetDock(MarksBox, Dock.Top);
+        BuildMarks();
         // "Nowa karta" sits right after the last tab: a full-width row on the left, an icon pill on top
         DockPanel.SetDock(NewTabRow, top ? Dock.Right : Dock.Top);
         NewTabRow.Margin = top ? new Thickness(0, t8, 4, 8) : new Thickness(10, 0, 10, 2);
@@ -776,6 +853,9 @@ public partial class MainWindow : Window
         NewTabRow.HorizontalAlignment = top ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
 
         TabsList.ItemsPanel = (ItemsPanelTemplate)Resources[top ? "HPanel" : "VPanel"];
+        TabsList.GroupStyle[0].Panel = (ItemsPanelTemplate)Resources[top ? "HPanel" : "VPanel"]; // groups side by side on top
+        Resources["GroupHeaderDock"] = top ? Dock.Left : Dock.Top;
+        Resources["TopVis"] = top ? Visibility.Visible : Visibility.Collapsed;
         Resources["TabW"] = top ? 198.0 : double.NaN; // on the Root, so the close fold shrinks the whole slot
         TabScroll.HorizontalScrollBarVisibility = top ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
         TabScroll.VerticalScrollBarVisibility = top ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
@@ -804,11 +884,38 @@ public partial class MainWindow : Window
     // Also keeps the page card out of the caption band: a page HWND under the window buttons would swallow them.
     bool Tiny => S.IconsOnly && !S.TopTabs;
 
+    // moves the sidebar into the floating card (out) or back into the window's layout (in)
+    void Float(bool open)
+    {
+        if (open)
+        {
+            if (Strip.Parent == RootDock) { RootDock.Children.Remove(Strip); FloatCard.Child = Strip; }
+            Strip.Visibility = Visibility.Visible;
+            FloatPop.VerticalOffset = CaptionBand - 4;
+            FloatCard.Height = Math.Max(200, Frame.ActualHeight - CaptionBand - 14);
+            if (!FloatPop.IsOpen)
+            {
+                FloatPop.IsOpen = true;
+                // slides in from the edge, ease-in-out, like the rest of the motion
+                FloatSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-Strip.Width - 30, 0, TimeSpan.FromMilliseconds(220))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } });
+            }
+            return;
+        }
+        if (FloatPop.IsOpen) FloatPop.IsOpen = false;
+        if (Strip.Parent == FloatCard) { FloatCard.Child = null; RootDock.Children.Insert(0, Strip); }
+    }
+
     void UpdateStrip()
     {
         FitStrip(); // icons-only widens while you type an address
-        bool visible = !_full && !(S.Folded && !_editing && !_revealed);
-        Strip.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        // floating: tabs on the left, folded; the bar slides over the page instead of pushing it aside
+        bool floating = S.Folded && !S.TopTabs && !_full;
+        bool floatOut = floating && (_revealed || _editing);
+        Float(floatOut);
+        // "visible" = in the window's layout; a floating bar that is out lives in the overlay instead
+        bool visible = !_full && !floating && !(S.Folded && !_editing && !_revealed);
+        Strip.Visibility = visible || floatOut ? Visibility.Visible : Visibility.Collapsed;
         bool topStrip = S.TopTabs && visible;
         bool rail = S.RailVisible && !_full;
         double topGap = _full ? 0 : topStrip ? 0 : CaptionBand;
@@ -889,6 +996,16 @@ public partial class MainWindow : Window
     {
         FitAddress();
         FitStrip();
+        Refloat();
+    }
+
+    // a Popup doesn't follow its window: the floating bar is re-sized and nudged into place
+    void Refloat()
+    {
+        if (!FloatPop.IsOpen) return;
+        FloatCard.Height = Math.Max(200, Frame.ActualHeight - CaptionBand - 14);
+        FloatPop.HorizontalOffset += 1;
+        FloatPop.HorizontalOffset -= 1;
     }
 
     // dynamic viewport: the sidebar takes about a fifth of the window, within limits
@@ -916,6 +1033,7 @@ public partial class MainWindow : Window
     void OnStateChanged(object? sender, EventArgs e)
     {
         ApplyInset();
+        Dispatcher.InvokeAsync(Refloat, DispatcherPriority.Loaded);
         if (S.TopTabs) ApplyLayout(); // tab hit areas reach the screen edge only while maximized
         bool max = WindowState == WindowState.Maximized;
         var glyph = max ? "\uE923" : "\uE922"; // restore / maximize
@@ -1026,11 +1144,12 @@ public partial class MainWindow : Window
         // bookmarks: never for private or Tor tabs (they leave no trace)
         if (!t.IsStart && !t.Private)
         {
-            if (Znatch.Bookmarks.Contains(t.Url))
-                Item(m, "Usuń z zakładek", () => { Znatch.Bookmarks.Remove(t.Url); ShowToast("\uE735", "Usunięto z zakładek"); if (StartPage.IsVisible) UpdateStart(); });
+            if (Znatch.Bookmarks.Contains(t.Url, _space))
+                Item(m, "Usuń z zakładek", () => { Znatch.Bookmarks.Remove(t.Url, _space); ShowToast("\uE735", "Usunięto z zakładek"); });
             else
-                Item(m, "Dodaj do zakładek", () => { Znatch.Bookmarks.Add([new(t.Title, t.Url)]); ShowToast("\uE735", "Dodano do zakładek"); });
+                Item(m, "Dodaj do zakładek", () => BookmarkTab(t), Commands.KeyOf("bookmark"));
         }
+        AddGroupItems(m, t);
         if (S.Spaces.Count > 1 && !t.Private)
         {
             var move = new MenuItem { Header = "Przenieś do przestrzeni" };
@@ -1061,6 +1180,7 @@ public partial class MainWindow : Window
     void TogglePin(Tab t)
     {
         t.Pinned = !t.Pinned;
+        if (t.Pinned && t.Group != null) { t.Group = null; DropEmptyGroups(); }
         ShowToast("", t.Pinned ? "Przypięto kartę" : "Odpięto kartę");
     }
 
@@ -1103,6 +1223,7 @@ public partial class MainWindow : Window
 
     void OnSettingsChanged()
     {
+        if ((S.AdBlock || S.AntiTracking) && !AdBlock.Loaded) _ = AdBlock.LoadAsync(); // blocking just switched on
         UpdateTips();
         UpdateShield();
         bool theme = App.ApplyTheme();
@@ -1127,7 +1248,7 @@ public partial class MainWindow : Window
         if (StartPage.IsVisible) UpdateStart(); // its sections follow the customization switches
     }
 
-    string LayoutKey() => string.Join("|", S.TopTabs, S.Folded, S.RailVisible, S.Compact, S.ShowBrand, S.ShowLayoutButton, S.ShowNewTabRow, S.IconsOnly, S.ShowSpaces);
+    string LayoutKey() => string.Join("|", S.TopTabs, S.Folded, S.RailVisible, S.Compact, S.ShowBrand, S.ShowLayoutButton, S.ShowNewTabRow, S.IconsOnly, S.ShowSpaces, S.ShowSidebarMarks);
 
     // ---------- address field ----------
 
@@ -1231,6 +1352,7 @@ public partial class MainWindow : Window
         Toast.IsOpen = false; // popups are their own windows: don't leave them floating over other apps
         HideAsk();
         HideStoreBar();
+        if (_revealed) { _revealed = false; UpdateStrip(); }
         _keyPoll.Stop();
         ShowNumbers(false);
     }
@@ -1286,6 +1408,7 @@ public partial class MainWindow : Window
         ["close"] = Do(() => Close(_active)),
         ["reopen"] = Do(Reopen),
         ["duplicate"] = Do(() => { if (_active is { IsStart: false }) Open(_active.Url, _active.Private, _active.Tor); }),
+        ["bookmark"] = Do(() => { if (_active != null) BookmarkTab(_active); }),
         ["find-tab"] = Do(() => BeginInput(Mode.FindTab)),
         ["next-tab"] = Do(() => Cycle(1)),
         ["prev-tab"] = Do(() => Cycle(-1)),

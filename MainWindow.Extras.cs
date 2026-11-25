@@ -378,6 +378,7 @@ public partial class MainWindow
             if (atEdge) { _revealed = true; UpdateStrip(); }
             return;
         }
+        if (_dragging || Mouse.Captured != null) return; // a tab drag or an open menu keeps it out
         // leave it out while the mouse is over it (plus a little slack)
         double reach = S.TopTabs ? Strip.ActualHeight + 30 : Strip.ActualWidth + 30;
         if (!inside || (S.TopTabs ? p.Y > reach : p.X > reach)) { _revealed = false; UpdateStrip(); }

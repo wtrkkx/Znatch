@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -41,9 +41,16 @@ public partial class MainWindow
         RenderEngine();
         var sites = BuildTopSites();
         TopSites.ItemsSource = sites;
-        var marks = Znatch.Bookmarks.All.Take(12)
+        var marks = Znatch.Bookmarks.ForSpace(_space).Take(12)
             .Select(b => new SiteTile(b.Title, b.Url, Mono(b.Title, b.Url), Logos.Site(HostOf(b.Url)))).ToList();
         StartBookmarks.ItemsSource = marks;
+        if (StartPage.IsVisible && S.StartShowClock) { TickClock(); _clock.Start(); } else _clock.Stop();
+        var recent = _wantPrivate || _wantTor ? [] : History.Recent("", 5)
+            .Select(v => new SideMark(new Bookmark(v.Title, v.Url), Logos.Site(HostOf(v.Url)))).ToList();
+        StartRecent.ItemsSource = recent;
+        ClockBox.Visibility = Vis(S.StartShowClock);
+        RecentBox.Visibility = Vis(S.StartShowRecent && recent.Count > 0);
+        TickClock();
         // customization, and empty sections never show a lonely heading
         StartLogo.Visibility = Vis(S.StartShowLogo);
         StartModes.Visibility = Vis(S.StartShowModes);
@@ -52,6 +59,16 @@ public partial class MainWindow
     }
 
     static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+
+    // the start page's clock: a timer only while the page is on screen
+    readonly System.Windows.Threading.DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(15) };
+
+    void TickClock()
+    {
+        var now = DateTime.Now;
+        StartClock.Text = now.ToString("HH:mm");
+        StartDate.Text = now.ToString("dddd, d MMMM", new System.Globalization.CultureInfo("pl-PL"));
+    }
 
     static string Mono(string title, string url)
     {
@@ -112,6 +129,7 @@ public partial class MainWindow
 
     void OnStartVisible(object sender, DependencyPropertyChangedEventArgs e)
     {
+        if (!StartPage.IsVisible) _clock.Stop();
         if (StartPage.IsVisible)
         {
             UpdateStart();
@@ -272,8 +290,13 @@ public partial class MainWindow
         _lastPanel = item.Def.Name;
         item.Active = true;
         PanelTitle.Text = item.Def.Name;
-        foreach (var (name, p) in _panelViews)
-            if (name != item.Def.Name) p.View.Visibility = Visibility.Collapsed;
+        foreach (var (name, p) in _panelViews.ToList()) // the one switched away from starts counting towards sleep
+            if (name != item.Def.Name && p.View.Visibility == Visibility.Visible)
+            {
+                p.View.Visibility = Visibility.Collapsed;
+                if (p.View.CoreWebView2 is { } pc) pc.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+                _panelViews[name] = (p.View, DateTime.Now);
+            }
 
         if (wasClosed)
         {
@@ -364,7 +387,7 @@ public partial class MainWindow
     void SleepPanels()
     {
         foreach (var (name, p) in _panelViews.ToList())
-            if (name != _openPanel?.Def.Name && DateTime.Now - p.Hidden > TimeSpan.FromMinutes(15)
+            if (name != _openPanel?.Def.Name && DateTime.Now - p.Hidden > (S.RamSaver ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(2))
                 && p.View.CoreWebView2?.IsDocumentPlayingAudio != true)
                 DropPanel(name);
     }

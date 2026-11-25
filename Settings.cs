@@ -44,7 +44,8 @@ public record PanelDef(string Name, string Url, string Mono, string Group, strin
 }
 
 // A space: its own set of tabs. Fresh = its own browser profile (separate logins and cookies).
-public record SpaceDef(string Id, string Name, string Glyph, bool Fresh);
+// Theme: the space's own theme (null = the global one); Color: its colour in the space bar (null = accent)
+public record SpaceDef(string Id, string Name, string Glyph, bool Fresh, string? Theme = null, string? Color = null);
 
 public sealed class Settings
 {
@@ -84,7 +85,18 @@ public sealed class Settings
     public bool StartShowModes { get; set; } = true;
     public bool StartShowTopSites { get; set; } = true;
     public bool StartShowBookmarks { get; set; } = true;
+    public bool StartShowClock { get; set; } = true;
+    public bool StartShowRecent { get; set; } = true;
     public bool IconsOnly { get; set; } // tabs on the left as icons only
+    public bool ShowSidebarMarks { get; set; } = true; // bookmarks section in the sidebar
+
+    // the three layouts: 0 = sidebar on the left, 1 = floating sidebar (slides over the page from the left edge),
+    // 2 = tabs on top. Stored as TopTabs + Folded, which Ctrl+Shift+S / Ctrl+Shift+B also switch.
+    [JsonIgnore] public int LayoutIndex => TopTabs ? 2 : Folded ? 1 : 0;
+    public void SetLayout(int i) { TopTabs = i == 2; Folded = i == 1; }
+
+    // RAM saver: background tabs freeze after 10 s and are released after 2 min, at most 2 kept awake
+    public bool RamSaver { get; set; }
 
     // "Zapytaj …": how often each AI was opened (the most used one gets asked), and the bubble on selected text
     public Dictionary<string, int> AiUses { get; set; } = [];

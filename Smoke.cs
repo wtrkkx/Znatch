@@ -339,6 +339,76 @@ public partial class MainWindow
             ToggleSplit();
             Check("split view off", !IsSplit && !t.IsShown);
 
+            // ---------- RAM rules: background tabs sleep and are released; the scroll comes back ----------
+            var wiki = Open("https://en.wikipedia.org/wiki/Web_browser");
+            await Until(() => wiki.View?.CoreWebView2 != null && wiki.Title.Contains("Wikipedia") && !wiki.Loading, 20000);
+            await wiki.View!.CoreWebView2.ExecuteScriptAsync("scrollTo(0, 1500)");
+            await Task.Delay(300);
+            Activate(t2); await Task.Delay(800); // wiki leaves the screen: its scroll is noted
+            Check($"scroll noted when a tab leaves the screen ({wiki.ScrollY:0})", wiki.ScrollY > 1000);
+            wiki.LastActive = DateTime.Now - TimeSpan.FromMinutes(20);
+            OnSleeperTick(null, EventArgs.Empty); await Task.Delay(500);
+            Check("a long-unused background tab gives its WebView back", wiki.View == null && wiki.Url.Contains("wikipedia"));
+            Activate(wiki);
+            await Until(() => wiki.View?.CoreWebView2 != null && !wiki.Loading && !wiki.RestoreScroll, 15000);
+            await Task.Delay(1500);
+            var back = await wiki.View!.CoreWebView2.ExecuteScriptAsync("scrollY");
+            Check($"the scroll comes back when it wakes ({back})", double.TryParse(back, System.Globalization.CultureInfo.InvariantCulture, out var by) && by > 1000);
+            // RAM saver: at most 2 awake in the background
+            S.RamSaver = true;
+            var extraTabs = new List<Tab>();
+            for (int k = 0; k < 3; k++) { var x = Open($"https://example.com/?awake={k}"); extraTabs.Add(x); await Until(() => x.View?.CoreWebView2 != null && !x.Loading, 8000); }
+            Activate(t2); await Task.Delay(500);
+            t.LastActive = DateTime.Now; // the test's main tab stays among the awake ones (later checks use it)
+            OnSleeperTick(null, EventArgs.Empty); await Task.Delay(500);
+            int awake = _tabs.Count(x => !x.IsShown && x.View != null && !x.Closing);
+            Check($"RAM saver keeps at most 2 tabs awake in the background ({awake})", awake <= 2);
+            S.RamSaver = false;
+            foreach (var x in extraTabs) Close(x);
+            Close(wiki); await Task.Delay(500);
+            Activate(t2); await Task.Delay(300);
+
+            // ---------- tab states, per-space theme, start page widgets ----------
+            t2.Suspended = true;
+            Check("a frozen tab shows as asleep", t2.Asleep);
+            t2.Suspended = false;
+            t2.AgentControlled = true;
+            Check("a tab can show the agent is working in it", t2.AgentControlled);
+            t2.AgentControlled = false;
+            Check("Ctrl+D bookmarks, Ctrl+Alt+→ switches spaces", Commands.Find("Ctrl+D")?.Id == "bookmark" && Commands.Find("Ctrl+Alt+→")?.Id == "next-space");
+            var themed = NewSpace(fresh: false); await Task.Delay(400);
+            SetSpaceTheme(themed, "ocean"); await Task.Delay(300);
+            Check($"a space has its own theme ({App.EffectiveTheme})", App.EffectiveTheme == "ocean");
+            var newTab = OpenStart(); await Task.Delay(500);
+            Check($"start page clock ({StartClock.Text}, {StartDate.Text})", ClockBox.IsVisible && StartClock.Text.Contains(':') && StartDate.Text.Length > 4);
+            Shot("ui-start-widgets.png");
+            GoToSpace(S.Spaces[0].Id, -1); await Task.Delay(400);
+            Check($"back home: the global theme ({App.EffectiveTheme})", App.EffectiveTheme == S.Theme);
+            RemoveSpace(themed); await Task.Delay(400);
+            foreach (var x in _tabs.Where(x => x.IsStart && x != t && x != t2).ToList()) Close(x);
+            Activate(t2); await Task.Delay(300);
+
+            // ---------- tab groups ----------
+            var ga = Open("https://example.com/?group=a"); var gb = Open("https://example.com/?group=b"); var gc = Open("https://example.com/?group=c");
+            Activate(t2); await Task.Delay(300);
+            var grp = NewGroup(ga);
+            AddToGroup(gc, grp);
+            int ia = _tabs.IndexOf(ga), ic = _tabs.IndexOf(gc);
+            Check($"a group keeps its tabs together ({ia}, {ic})", Math.Abs(ia - ic) == 1 && ga.InGroup && gc.Group == grp && !gb.InGroup);
+            grp.Collapsed = true; await Task.Delay(300);
+            Check("a folded group hides its tabs", ga.GroupFolded && gc.GroupFolded && !gb.GroupFolded);
+            Shot("ui-groups-folded.png");
+            Activate(gc); await Task.Delay(300);
+            Check("choosing a tab of a folded group opens it", !grp.Collapsed);
+            Shot("ui-groups.png");
+            SaveSession();
+            var withGroups = Store.Load<Session?>("session.json", null);
+            Check("groups are saved with the session", withGroups?.Groups?.Any(g => g.Id == grp.Id) == true && withGroups.Tabs.Count(x => x.Group == grp.Id) == 2);
+            RemoveFromGroup(ga); RemoveFromGroup(gc);
+            Check("a group with no tabs goes away", !_groups.Contains(grp));
+            Close(ga); Close(gb); Close(gc); await Task.Delay(500);
+            Activate(t2); await Task.Delay(300);
+
             // ---------- split view with up to four pages ----------
             var quad = new List<Tab>();
             for (int k = 0; k < 2; k++) { var x = new Tab { Url = $"https://example.com/?p={k}", Title = "p" + k }; _tabs.Add(x); quad.Add(x); }
@@ -691,6 +761,25 @@ public partial class MainWindow
                         catch (InvalidOperationException ex) { animError = ex.Message; }
             Check($"start tile hover and press animations find their target{(animError != null ? ": " + animError : "")}", animError == null);
             Close(startTab); await Task.Delay(300);
+
+            // ---------- floating sidebar and sidebar bookmarks ----------
+            int layoutBefore = S.LayoutIndex;
+            S.SetLayout(1); OnSettingsChanged(); await Task.Delay(400);
+            Check("floating layout: the bar is out of the way", !Strip.IsVisible && !FloatPop.IsOpen);
+            _keyPoll.Stop(); // the poll would slide it back in: the mouse isn't really at the edge
+            _revealed = true; UpdateStrip(); await Task.Delay(500);
+            Check("at the left edge it slides over the page", FloatPop.IsOpen && Strip.Parent == FloatCard && Strip.IsVisible);
+            Shot("ui-floating.png");
+            _revealed = false; UpdateStrip(); await Task.Delay(300);
+            _keyPoll.Start();
+            S.SetLayout(0); OnSettingsChanged(); await Task.Delay(400);
+            Check("back to the pinned sidebar, the bar is in the window again", Strip.Parent == RootDock && Strip.IsVisible && !FloatPop.IsOpen);
+            BookmarkTab(t2); await Task.Delay(300);
+            Check($"a dropped tab becomes a bookmark of this space ({MarksList.Items.Count})",
+                  Znatch.Bookmarks.ForSpace(_space).Any(b => b.Url == t2.Url && b.Space == _space) && MarksBox.IsVisible);
+            Shot("ui-sidebar-marks.png");
+            Znatch.Bookmarks.Remove(t2.Url, _space);
+            S.SetLayout(layoutBefore); OnSettingsChanged(); await Task.Delay(300);
 
             // ---------- icons-only sidebar ----------
             bool wasTop = S.TopTabs;
