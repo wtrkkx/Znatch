@@ -80,7 +80,8 @@ public sealed class Tab : INotifyPropertyChanged
     public bool Capturing { get; set; } // screenshot overlay running: only then may the page report an area
     public DateTime PickingAt { get; set; } // when the hide picker started (its permission expires)
     public DateTime LastPeek { get; set; } // previews a page asks for are limited to one a second
-    public string? DarkScript { get; set; } // id of the injected "dark site" script, replaced when the list changes
+    public string? DarkScript { get; set; }
+    public string? CosmeticScript { get; set; } // id of the generic ad-hiding style script, when ads are blocked here // id of the injected "dark site" script, replaced when the list changes
 
     // Alt held: the number that Alt+1…9 jumps to, shown over the tab
     string? _badge;
