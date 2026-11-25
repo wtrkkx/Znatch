@@ -61,7 +61,7 @@ public partial class App : Application
         var args = Environment.GetCommandLineArgs();
         if (Array.IndexOf(args, "--cli") is var ci and > 0) Environment.Exit(Cli.Run(args[(ci + 1)..]));
         // as the default browser: a clicked link goes to the Znatch that's already open, no second window
-        if (!args.Contains("--smoke") && Znatch.MainWindow.UrlArgs().ToList() is { Count: > 0 } targets && Cli.TrySend(targets)) Environment.Exit(0);
+        if (!args.Contains("--smoke") && !args.Contains("--kiosk") && Znatch.MainWindow.UrlArgs().ToList() is { Count: > 0 } targets && Cli.TrySend(targets)) Environment.Exit(0);
         // a restart: the previous Znatch first finishes writing its files
         if (Array.IndexOf(args, "--after") is var ai and > 0 && ai + 1 < args.Length && int.TryParse(args[ai + 1], out var pid))
             try { System.Diagnostics.Process.GetProcessById(pid).WaitForExit(15000); } catch (ArgumentException) { }
