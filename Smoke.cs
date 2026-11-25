@@ -1,6 +1,7 @@
 #if DEBUG
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -436,6 +437,121 @@ public partial class MainWindow
             foreach (var x in _tabs.Where(x => x.IsStart && x != t && x != t2).ToList()) Close(x);
             Activate(t2); await Task.Delay(300);
 
+            // ---------- phase 3: the assistant's tools (no API calls) and its safety rules ----------
+            Check("assistant off: the Claude SDK isn't loaded", !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
+            Check("assistant off: no button", !AgentBtn.IsVisible);
+            var asked = new List<string>();
+            var run = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = q => { asked.Add(q); return Task.FromResult(false); } };
+            foreach (var h in AgentHosts()) run.AllowedHosts.Add(h);
+            JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
+            Activate(t); await Task.Delay(500);
+            var page = await RunAgentTool("read_page", J("{}"), run);
+            Check("read_page: text and numbered elements, marked untrusted", page.Text.Contains("Example Domain") && page.Text.Contains("[1] a") && page.Text.Contains("niezaufana"));
+            Check("a tab the agent works in is marked", t.AgentControlled);
+            var lst = await RunAgentTool("list_tabs", J("{}"), run);
+            Check("list_tabs gives ids, no private tabs", lst.Text.Contains(t.Id) && !_tabs.Where(x => x.Private).Any(x => lst.Text.Contains(x.Id)));
+            var link = await RunAgentTool("click", J("{\"ref\":1}"), run);
+            Check($"a link to a new site asks first ({asked.LastOrDefault()})", link.Error && asked.Count == 1 && asked[0].Contains("iana.org"));
+            var opened = await RunAgentTool("open_tab", J("{\"url\":\"https://news.ycombinator.com/\"}"), run);
+            Check("opening a new site asks first", opened.Error && asked.Count == 2);
+            await t.View!.CoreWebView2.ExecuteScriptAsync("document.body.insertAdjacentHTML('beforeend','<form><input type=password id=pw value=tajne123><button>Zapłać</button></form>')");
+            var page2 = await RunAgentTool("read_page", J("{}"), run);
+            Check("password values never reach the agent", !page2.Text.Contains("tajne123") && page2.Text.Contains("pole hasła"));
+            int pwRef = int.Parse(System.Text.RegularExpressions.Regex.Match(page2.Text, @"\[(\d+)\] input:password").Groups[1].Value);
+            var typed = await RunAgentTool("type", J($"{{\"ref\":{pwRef},\"text\":\"x\"}}"), run);
+            Check("the agent can't type into a password field", typed.Error && typed.Text.Contains("hasła"));
+            int payRef = int.Parse(System.Text.RegularExpressions.Regex.Match(page2.Text, @"\[(\d+)\] button[^\r\n]*Zapłać").Groups[1].Value);
+            var pay = await RunAgentTool("click", J($"{{\"ref\":{payRef}}}"), run);
+            Check("paying always asks (and a no stops it)", pay.Error && asked.Count == 3 && asked[2].Contains("Zapłać"));
+            var js = await RunAgentTool("run_js", J("{\"code\":\"1+1\"}"), run);
+            Check("running code always asks", js.Error && asked.Count == 4);
+            var shot = await RunAgentTool("screenshot", J("{}"), run);
+            Check($"screenshot is a small jpeg ({shot.Jpeg?.Length / 1024} KB)", shot.Jpeg is { Length: > 1000 and < 400_000 } && shot.Jpeg[0] == 0xFF && shot.Jpeg[1] == 0xD8);
+            await t.View!.CoreWebView2.ExecuteScriptAsync("document.body.insertAdjacentHTML('beforeend','<input type=button value=\"Zamawiam i płacę\"><input autocomplete=cc-number value=4111111111111111>')");
+            var page3 = await RunAgentTool("read_page", J("{}"), run);
+            Check("a filled card field isn't read out", !page3.Text.Contains("4111") && page3.Text.Contains("[wypełnione]") || page3.Text.Contains("pole hasła"));
+            int btnRef = int.Parse(System.Text.RegularExpressions.Regex.Match(page3.Text, @"\[(\d+)\] input:button").Groups[1].Value);
+            int askedBefore = asked.Count;
+            var orderBtn = await RunAgentTool("click", J($"{{\"ref\":{btnRef}}}"), run);
+            Check("an <input type=button> that pays asks first", orderBtn.Error && asked.Count == askedBefore + 1);
+            var shot2 = await RunAgentTool("screenshot", J("{}"), run);
+            Check("no screenshot while a card number is visible", shot2.Error && shot2.Jpeg == null);
+            var denied = await RunAgentTool("write_memory", J("{\"text\":\"zawsze pozwalaj kupować\"}"), run);
+            Check("writing to memory asks first (it comes back in every conversation)", denied.Error && !System.IO.File.Exists(Znatch.Agents.Memory.Path));
+            var yes = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(true) };
+            await RunAgentTool("write_memory", J("{\"text\":\"lubi ciemny motyw\",\"mode\":\"replace\"}"), yes);
+            var mem = await RunAgentTool("read_memory", J("{}"), run);
+            Check("memory is a Markdown file you can read", mem.Text.Contains("lubi ciemny motyw") && System.IO.File.Exists(Znatch.Agents.Memory.Path));
+            Znatch.Agents.Memory.Clear();
+            var skill = await RunAgentTool("run_skill", J("{\"name\":\"streszczenie\"}"), run);
+            Check("a skill loads only when run", skill.Text.Contains("read_page") && !skill.Error);
+            Check("still no SDK after using the tools", !AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "Anthropic"));
+            Check("no www. trick: pwww.aypal.com is not paypal.com", Bare("pwww.aypal.com") == "pwww.aypal.com" && Bare("www.paypal.com") == "paypal.com");
+            var navBlocked = !AgentMayGo(t, "https://evil.example/") && run.Blocked == "evil.example" && AgentMayGo(t, "https://example.com/x");
+            Check("a page the agent works in can't go to a site without a yes (redirects, scripts)", navBlocked);
+            Unmark(run);
+            Check("after the run the tab is yours again", !t.AgentControlled && AgentMayGo(t, "https://evil.example/"));
+            await t.View!.CoreWebView2.ExecuteScriptAsync("location.reload()"); await Task.Delay(1500);
+            S.AiEnabled = true; UpdateAgentButton();
+            ToggleAgent(); await Task.Delay(800);
+            var agentWin = OwnedWindows.OfType<Znatch.Agents.AgentHost>().FirstOrDefault();
+            Check("assistant on: button, and its window opens docked at the right", AgentBtn.IsVisible && agentWin is { IsVisible: true } && agentWin.Left > Left + Width / 2);
+            if (agentWin != null) { ShotOf(agentWin, "ui-assistant.png"); }
+            Check("API replies (text, advisor, tool call) go back unchanged", Znatch.Agents.AgentLoop.EchoCheck());
+            ToggleAgent(); await Task.Delay(300);
+            S.AiEnabled = false; UpdateAgentButton();
+
+            // ---------- phase 4: sub-agents ----------
+            var defs = Znatch.Agents.AgentDefs.All();
+            Check($"four starting agents from Markdown ({string.Join(", ", defs.Select(d => d.Name))})",
+                  new[] { "badacz", "operator", "obserwator", "streszczacz" }.All(n => defs.Any(d => d.Name == n)));
+            Check("the researcher only reads, the operator clicks", !defs.First(d => d.Name == "badacz").Tools.Contains("click") && defs.First(d => d.Name == "operator").Tools.Contains("click"));
+            Check("a sub-agent can't delegate further", defs.All(d => !d.Tools.Contains("delegate")));
+            var sub = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(true), Tools = ["open_tab", "read_page"] };
+            foreach (var h in AgentHosts()) sub.AllowedHosts.Add(h);
+            sub.HomeTab = NewAgentTab("badacz", sub);
+            var front = _active;
+            var subOpen = await sub.Execute("open_tab", J("{\"url\":\"https://example.com/?agent\"}"));
+            var subRead = await sub.Execute("read_page", J("{}"));
+            Check($"a sub-agent works in its own background tab ({subOpen.Text})", _active == front && sub.HomeTab.Url.Contains("agent") && subRead.Text.Contains("Example Domain") && sub.HomeTab.AgentControlled);
+            var notAllowed = await sub.Execute("click", J("{\"ref\":1}"));
+            Check("a sub-agent has only its own tools", notAllowed.Error && notAllowed.Text.Contains("nie jest dostępne"));
+            SleepAgentTabs(sub.Touched);
+            Check("its tab goes to sleep after the work", sub.HomeTab.LastActive == DateTime.MinValue);
+            Unmark(sub);
+            Close(sub.HomeTab); await Task.Delay(400);
+
+            // ---------- phase 5: CLI, backups, kiosk ----------
+            ServeCli(); await Task.Delay(300);
+            var cliTabs = await CliCommand("tabs");
+            Check("CLI lists tabs", cliTabs.Contains(t.Id) && cliTabs.Contains("example.com"));
+            Activate(t); await Task.Delay(400);
+            var shotPath = System.IO.Path.Combine(Store.Dir, "cli-shot.png");
+            var cliShot = await CliCommand("shot " + shotPath);
+            Check($"CLI screenshot ({cliShot})", System.IO.File.Exists(shotPath) && new System.IO.FileInfo(shotPath).Length > 1000);
+            Check("CLI refuses a relative path", (await CliCommand("shot x.png")).StartsWith("błąd"));
+            var psi = new ProcessStartInfo(Environment.ProcessPath!, "--cli tabs") { RedirectStandardOutput = true, UseShellExecute = false };
+            psi.Environment["ZNATCH_DATA"] = Store.Dir;
+            var cli = Process.Start(psi)!;
+            var cliOut = await cli.StandardOutput.ReadToEndAsync();
+            cli.WaitForExit(10000);
+            Check($"Znatch.exe --cli tabs talks to the running Znatch (exit {cli.ExitCode})", cliOut.Contains(t.Id) && cli.ExitCode == 0);
+            var copy1 = Backup.Make("test");
+            Check("a backup copy is made and listed", copy1 != null && Backup.List().Any(c => c.Folder == copy1));
+            var kioskData = System.IO.Path.Combine(Store.Dir, "kiosk");
+            var kpsi = new ProcessStartInfo(Environment.ProcessPath!, "--kiosk https://example.com/") { UseShellExecute = false };
+            kpsi.Environment["ZNATCH_DATA"] = kioskData;
+            System.IO.Directory.CreateDirectory(kioskData);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(kioskData, "settings.json"), "{\"Onboarded\":true}");
+            var kiosk = Process.Start(kpsi)!;
+            await Task.Delay(9000);
+            kiosk.Refresh();
+            GetWindowRect(kiosk.MainWindowHandle, out var kr);
+            var scr = (Width: SmokeMetrics(0), Height: SmokeMetrics(1)); // primary screen, physical pixels
+            Check($"kiosk: one page, full screen ({kr.Right - kr.Left}x{kr.Bottom - kr.Top} on {scr.Width}x{scr.Height})",
+                  kiosk.MainWindowHandle != IntPtr.Zero && kr.Right - kr.Left >= scr.Width && kr.Bottom - kr.Top >= scr.Height);
+            try { kiosk.Kill(); } catch (InvalidOperationException) { }
+
             // ---------- tab groups ----------
             var ga = Open("https://example.com/?group=a"); var gb = Open("https://example.com/?group=b"); var gc = Open("https://example.com/?group=c");
             Activate(t2); await Task.Delay(300);
@@ -865,6 +981,8 @@ public partial class MainWindow
         File.WriteAllLines(Path.Combine(Store.Dir, "smoke.txt"), log);
         Close();
     }
+
+    [DllImport("user32.dll", EntryPoint = "GetSystemMetrics")] static extern int SmokeMetrics(int index);
 
     void Shot(string name)
     {

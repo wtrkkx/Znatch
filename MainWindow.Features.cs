@@ -432,7 +432,29 @@ public partial class MainWindow
 
     static Task<CoreWebView2Environment> CreateEnv() =>
         CoreWebView2Environment.CreateAsync(null, Path.Combine(Store.Dir, "profile"),
-            new CoreWebView2EnvironmentOptions(EngineArgs) { AreBrowserExtensionsEnabled = true }); // Chrome extensions
+            new CoreWebView2EnvironmentOptions(EngineArgs + CdpArgs()) { AreBrowserExtensionsEnabled = true }); // Chrome extensions
+
+    // ================= DevTools Protocol for Playwright / MCP (Settings → Asystent, off by default) =================
+
+    public static int CdpPort { get; private set; }
+    static string CdpFile => Path.Combine(Store.Dir, "cdp.json");
+
+    // Chromium listens on 127.0.0.1 only, on a random free port that changes every start. It has no token of
+    // its own: while this is on, programs on this computer can drive the browser (and read its cookies).
+    static string CdpArgs()
+    {
+        if (!Settings.Current.CdpEnabled) { try { File.Delete(CdpFile); } catch (IOException) { } return ""; }
+        if (CdpPort == 0)
+        {
+            var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            l.Start();
+            CdpPort = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+            l.Stop();
+            Directory.CreateDirectory(Store.Dir);
+            File.WriteAllText(CdpFile, System.Text.Json.JsonSerializer.Serialize(new { port = CdpPort, endpoint = $"http://127.0.0.1:{CdpPort}" }));
+        }
+        return $" --remote-debugging-port={CdpPort} --remote-debugging-address=127.0.0.1";
+    }
 
     // ================= Tor =================
 

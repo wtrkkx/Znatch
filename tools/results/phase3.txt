@@ -1,0 +1,23 @@
+﻿
+run                        processes privateMB wsMB commitMB
+---                        --------- --------- ---- --------
+Znatch, 10 tabs, after 60s        17       849 1744     1207
+Znatch, after 6 min (idle)        17       486 1050     1111
+
+
+
+
+run       : Znatch, 10 tabs, after 60s
+processes : 17
+privateMB : 849
+wsMB      : 1744
+commitMB  : 1207
+
+run       : Znatch, after 6 min (idle)
+processes : 17
+privateMB : 486
+wsMB      : 1050
+commitMB  : 1111
+
+
+

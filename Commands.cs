@@ -71,6 +71,7 @@ public static class Commands
         new("settings", "Widok", "Ustawienia", "Ctrl+,"),
 
         new("ask", "Strona", "Zapytaj AI o zaznaczenie lub stronę", "Ctrl+Shift+E"),
+        new("assistant", "Strona", "Asystent (gdy włączony)", "Ctrl+Shift+G"),
         new("shield", "Strona", "Ochrona tej strony (reklamy, śledzenie)", "Ctrl+Shift+K"),
         new("reader", "Strona", "Tryb czytania", "Ctrl+Shift+R"),
         new("dark", "Strona", "Ciemny tryb dla tej strony", "Ctrl+Shift+D"),

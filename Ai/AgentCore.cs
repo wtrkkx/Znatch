@@ -1,0 +1,204 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Znatch.Agents;
+
+// risk of a tool: reading is free, new sites ask, payments / sending forms / deleting / running code always ask
+public enum Risk { Read, NewSite, Always }
+
+public sealed record ToolDef(string Name, string Description, string Schema, Risk Risk = Risk.Read);
+
+public sealed record ToolResult(string Text, byte[]? Jpeg = null, bool Error = false);
+
+// One run of a request: limits, the stop button's token, how to ask the user and where the money went.
+public sealed class AgentRun(CancellationTokenSource stop)
+{
+    public CancellationToken Token => stop.Token;
+    public int MaxSteps { get; init; } = 25;
+    public long MaxTokens { get; init; } = 400_000;
+    public bool AllowAdvisor { get; init; } = true;
+    public HashSet<string> Tools { get; init; } = []; // empty = all
+    public HashSet<string> AllowedHosts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<Tab> Touched { get; } = [];
+    public HashSet<Tab> Opened { get; } = []; // tabs the agent opened itself: it may close them, and they sleep after
+    public string? Blocked { get; set; } // a site the page tried to go to without a yes (navigation was cancelled)
+    public Tab? HomeTab { get; set; } // a sub-agent's own tab: its page tools and open_tab use it
+    public required Func<string, JsonElement, AgentRun, Task<ToolResult>> Run { get; init; }
+    public required Func<string, Task<bool>> Ask { get; init; }
+    public Action<string> Say { get; init; } = _ => { };
+    public Action<string> Step { get; init; } = _ => { };
+
+    public Task<ToolResult> Execute(string tool, JsonElement input)
+    {
+        Token.ThrowIfCancellationRequested(); // after Stop no further tool runs, even one queued in the same turn
+        if (Tools.Count > 0 && !Tools.Contains(tool)) return Task.FromResult(new ToolResult($"Narzędzie {tool} nie jest dostępne dla tego agenta.", Error: true));
+        Step($"{tool} {Short(input)}");
+        return Run(tool, input, this);
+    }
+
+    static string Short(JsonElement e)
+    {
+        var s = e.ValueKind == JsonValueKind.Object ? e.GetRawText() : "";
+        return s.Length > 90 ? s[..90] + "…" : s;
+    }
+
+    public bool CanSpend() => Usage.Today() < Settings.Current.AgentDailyLimitUsd;
+    public void Spend(long input, long output, string model) => Usage.Add(input, output, model);
+}
+
+// Today's cost of the assistant, against the daily limit in Settings (usage.json, reset each day).
+public static class Usage
+{
+    sealed record Day(string Date, double Usd);
+
+    // $ per million tokens (input, output); Haiku 5.5 costs more for prompts over 100K tokens
+    static (double In, double Out) Price(string model, long input) =>
+        model.Contains("opus") ? (4, 20) : input > 100_000 ? (0.50, 2.50) : (0.10, 0.50);
+
+    static Day Load() => Store.Load("usage.json", new Day("", 0)) is { } d && d.Date == DateTime.Now.ToString("yyyy-MM-dd") ? d : new Day(DateTime.Now.ToString("yyyy-MM-dd"), 0);
+
+    public static double Today() => Load().Usd;
+
+    public static void Add(long input, long output, string model)
+    {
+        var (pi, po) = Price(model, input);
+        var d = Load();
+        Store.Save("usage.json", d with { Usd = d.Usd + (input * pi + output * po) / 1_000_000 });
+    }
+}
+
+// The assistant's memory: a plain Markdown file you can read, edit and delete (from the assistant window).
+public static class Memory
+{
+    public static string Path => System.IO.Path.Combine(Store.Dir, "asystent-pamiec.md");
+    public static string Read() => File.Exists(Path) ? File.ReadAllText(Path) : "";
+
+    public static void Write(string text, bool append)
+    {
+        Directory.CreateDirectory(Store.Dir);
+        var now = append ? Read().TrimEnd() + "\n" + text.Trim() + "\n" : text.Trim() + "\n";
+        if (now.Length > 20_000) now = now[^20_000..]; // stays small: it goes into every conversation
+        File.WriteAllText(Path, now);
+    }
+
+    public static void Clear() { if (File.Exists(Path)) File.Delete(Path); }
+}
+
+// Skills: Markdown files with a name and a description in their first lines; only those two go into the
+// prompt, the body is read when the assistant runs the skill. A few come with Znatch, more go in the folder.
+public static class Skills
+{
+    public sealed record Skill(string Name, string Description, string Body);
+
+    public static string Dir => System.IO.Path.Combine(Store.Dir, "umiejetnosci");
+
+    static readonly Skill[] Builtin =
+    [
+        new("streszczenie", "Streszcza otwartą stronę w kilku punktach.",
+            "Przeczytaj stronę (read_page). Napisz 3–6 krótkich punktów po polsku: najważniejsze fakty, liczby, wnioski. Bez wstępu."),
+        new("porownanie", "Porównuje oferty lub produkty z otwartych kart w tabeli.",
+            "Wypisz karty (list_tabs). Przeczytaj każdą z ofertą (switch_tab + read_page). Zrób tabelę: nazwa, cena, najważniejsze cechy, link. Na końcu jedno zdanie: która najlepsza i dlaczego."),
+        new("porzadek-kart", "Grupuje otwarte karty według tematu.",
+            "Wypisz karty (list_tabs). Podziel je na 2–5 tematów. Dla każdego tematu użyj group_tabs z krótką nazwą. Nie zamykaj kart."),
+    ];
+
+    public static IReadOnlyList<Skill> All()
+    {
+        var list = Builtin.ToList();
+        if (Directory.Exists(Dir))
+            foreach (var f in Directory.EnumerateFiles(Dir, "*.md").Take(50))
+                if (Parse(File.ReadAllText(f), System.IO.Path.GetFileNameWithoutExtension(f)) is { } s) { list.RemoveAll(x => x.Name == s.Name); list.Add(s); }
+        return list;
+    }
+
+    // frontmatter: --- name: x / description: y --- then the body
+    public static Skill? Parse(string text, string fallbackName)
+    {
+        var fm = Frontmatter.Parse(text, out var body);
+        var name = fm.GetValueOrDefault("name", fallbackName);
+        return body.Trim().Length == 0 ? null : new Skill(name, fm.GetValueOrDefault("description", ""), body.Trim());
+    }
+}
+
+public static class Frontmatter
+{
+    public static Dictionary<string, string> Parse(string text, out string body)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        body = text;
+        var m = Regex.Match(text, @"\A\s*---\r?\n(.*?)\r?\n---\r?\n?(.*)\z", RegexOptions.Singleline);
+        if (!m.Success) return d;
+        foreach (var line in m.Groups[1].Value.Split('\n'))
+        {
+            int i = line.IndexOf(':');
+            if (i > 0) d[line[..i].Trim()] = line[(i + 1)..].Trim().Trim('"');
+        }
+        body = m.Groups[2].Value;
+        return d;
+    }
+
+    [Conditional("DEBUG")]
+    public static void SelfCheck()
+    {
+        var d = Parse("---\nname: badacz\ndescription: \"Tylko czyta\"\nmax_steps: 12\n---\nJesteś badaczem.", out var body);
+        Debug.Assert(d["name"] == "badacz" && d["description"] == "Tylko czyta" && d["max_steps"] == "12" && body.Trim() == "Jesteś badaczem.", "frontmatter is read");
+        Debug.Assert(Parse("bez nagłówka", out var b2).Count == 0 && b2 == "bez nagłówka", "no frontmatter: all body");
+    }
+}
+
+// Scheduled requests: run by a timer only while Znatch is open; no background process of its own.
+public static class Schedule
+{
+    public sealed record Job(string Id, string Prompt, int EveryMinutes, DateTime Last, string? Agent = null);
+
+    public static List<Job> Load() => Store.Load<List<Job>>("zadania.json", []);
+    public static void Save(List<Job> jobs) => Store.Save("zadania.json", jobs);
+
+    public static Job Add(string prompt, int everyMinutes, string? agent = null)
+    {
+        var jobs = Load();
+        var j = new Job(Guid.NewGuid().ToString("N")[..6], prompt, Math.Max(15, everyMinutes), DateTime.Now, agent);
+        jobs.Add(j);
+        Save(jobs);
+        return j;
+    }
+
+    public static bool Remove(string id)
+    {
+        var jobs = Load();
+        int n = jobs.RemoveAll(j => j.Id == id);
+        if (n > 0) Save(jobs);
+        return n > 0;
+    }
+
+    public static List<Job> Due() => [.. Load().Where(j => DateTime.Now - j.Last >= TimeSpan.FromMinutes(j.EveryMinutes))];
+
+    // stamped when it actually starts: a job that had to wait runs on a later tick, not an interval later
+    public static void Started(string id) => Save([.. Load().Select(j => j.Id == id ? j with { Last = DateTime.Now } : j)]);
+}
+
+// A click is dangerous when it buys, pays, sends, deletes or submits a form: then the user is always asked.
+public static class Danger
+{
+    static readonly Regex Words = new(
+        @"(kup|kupuj|pła[cćt]|opła|wpła|zamów|zamaw|przelew|przelej|prześlij|usuń|usuwa|skasuj|kosz|wyślij|wysył|potwierdź|zatwierdź|akceptuj|" +
+        @"opublikuj|subskry|zarejestruj|rezerw|licytuj|sprzedaj|anuluj|wypłać|doładuj|zapisz się|" +
+        @"buy|pay|checkout|purchase|order|delete|remove|send|submit|confirm|publish|post|subscri|transfer|sign ?up|donate|book|reserve|" +
+        @"bid|sell|trade|trial|upgrade|cancel|discard|trash|erase|withdraw|deposit|accept)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // a click asks when it may send (submit, anything inside a form), when it says so, or when it says nothing at all
+    public static bool Click(string text, bool submit, bool inForm) => submit || inForm || text.Length == 0 || Words.IsMatch(text);
+
+    [Conditional("DEBUG")]
+    public static void SelfCheck()
+    {
+        Debug.Assert(Click("Kup teraz", false, false) && Click("Zapłać", false, false) && Click("Usuń konto", false, false), "buying, paying, deleting ask");
+        Debug.Assert(Click("Dalej", true, true) && Click("Wyślij", false, true), "sending a form asks");
+        Debug.Assert(!Click("Następna strona", false, false) && !Click("Szczegóły", false, false), "plain links don't");
+        Debug.Assert(Click("", false, false) && Click("Pokaż hasło", false, true), "an unlabeled icon or anything in a form asks");
+        Debug.Assert(Click("Opłać", false, false) && Click("Anuluj subskrypcję", false, false) && Click("Cancel subscription", false, false), "Polish ć and -cription forms");
+    }
+}

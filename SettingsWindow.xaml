@@ -263,11 +263,41 @@
                             <TextBlock Text="Kopia ustawień" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">
                                 <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Przywróć…" Style="{StaticResource Btn}" Click="OnRestoreBackup" Margin="8,0,0,0"
+                                            ToolTip="Kopie robione przed każdą aktualizacją (ostatnie 5)" />
                                     <Button DockPanel.Dock="Right" Content="Wczytaj z pliku…" Style="{StaticResource Btn}" Click="OnImportSettings" Margin="8,0,0,0" />
                                     <Button DockPanel.Dock="Right" Content="Zapisz do pliku…" Style="{StaticResource Btn}" Click="OnExportSettings" />
                                     <TextBlock x:Name="CopyNote" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"
                                                Text="Ustawienia, przestrzenie i zakładki w jednym pliku. Bez haseł i ciasteczek." />
                                 </DockPanel>
+                            </Border>
+                            <TextBlock Text="Asystent AI" Style="{StaticResource Label}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <CheckBox x:Name="AiBox" Style="{StaticResource Switch}" Click="OnAiChanged" Content="Włącz asystenta"
+                                              AutomationProperties.Name="Włącz asystenta" />
+                                    <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Text="Claude na Twoim kluczu z Claude Console. Wyłączony: jego kod w ogóle się nie wczytuje. Zanim coś kupi, wyśle albo usunie, zawsze pyta. Nie widzi haseł ani ciasteczek." />
+                                    <DockPanel Margin="0,10,0,0">
+                                        <TextBlock Text="Imię" Width="110" VerticalAlignment="Center" />
+                                        <TextBox x:Name="AgentNameBox" LostFocus="OnAiChanged" MaxLength="30" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Klucz API" Width="110" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" Content="Usuń" Style="{StaticResource Btn}" Click="OnDeleteKey" Margin="6,0,0,0" />
+                                        <Button DockPanel.Dock="Right" Content="Zapisz" Style="{StaticResource Btn}" Click="OnSaveKey" Margin="6,0,0,0" />
+                                        <PasswordBox x:Name="KeyBox" AutomationProperties.Name="Klucz API Claude" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="KeyState" Style="{StaticResource Muted}" Margin="110,4,0,0" TextWrapping="Wrap" />
+                                    <DockPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Limit dzienny $" Width="110" VerticalAlignment="Center" />
+                                        <TextBox x:Name="LimitBox" LostFocus="OnAiChanged" Width="80" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                    <Border Height="1" Background="{DynamicResource ZStroke}" Margin="0,12,0,10" />
+                                    <CheckBox x:Name="CdpBox" Style="{StaticResource Switch}" Click="OnAiChanged" Content="Sterowanie z zewnątrz (Playwright, MCP, Claude Code)"
+                                              AutomationProperties.Name="Sterowanie z zewnątrz przez DevTools Protocol" />
+                                    <TextBlock x:Name="CdpInfo" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
                             </Border>
                             <TextBlock Text="Tor" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">

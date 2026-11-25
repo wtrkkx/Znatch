@@ -974,6 +974,11 @@
                             AutomationProperties.Name="Rozszerzenia" />
                     <Button x:Name="SettingsBtn" Content="&#xE713;" Style="{StaticResource Ghost}" Click="OnSettingsClick"
                             AutomationProperties.Name="Ustawienia" />
+                    <!-- the assistant (only when it's on in Settings) and its global stop while it works -->
+                    <Button x:Name="AgentBtn" Content="&#xE99A;" Style="{StaticResource Ghost}" Click="OnAgentClick"
+                            AutomationProperties.Name="Asystent" Visibility="Collapsed" />
+                    <Button x:Name="AgentStop" Content="Stop" Style="{StaticResource Pill}" Click="OnAgentStop" Margin="4,0,0,0"
+                            Background="#E5484D" Foreground="White" AutomationProperties.Name="Zatrzymaj asystenta" Visibility="Collapsed" />
                 </StackPanel>
 
                 <!-- bookmarks of this space; drop a tab here to bookmark it -->

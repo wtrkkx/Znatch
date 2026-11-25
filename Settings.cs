@@ -104,6 +104,15 @@ public sealed class Settings
     // RAM saver: background tabs freeze after 10 s and are released after 2 min, at most 2 kept awake
     public bool RamSaver { get; set; }
 
+    // the assistant (off by default: with it off, none of its code loads); its key is in Credential Manager
+    public bool AiEnabled { get; set; }
+    public string AgentName { get; set; } = "Asystent";
+    public double AgentDailyLimitUsd { get; set; } = 1.0;
+    public bool AgentSeen { get; set; }
+    // Chrome DevTools Protocol on 127.0.0.1 (random port) for Playwright / MCP; off by default
+    public bool CdpEnabled { get; set; }
+    public string LastVersion { get; set; } = ""; // the version that ran last: a new one makes a backup first
+
     // "Zapytaj …": how often each AI was opened (the most used one gets asked), and the bubble on selected text
     public Dictionary<string, int> AiUses { get; set; } = [];
     public bool AskBubble { get; set; } = true;

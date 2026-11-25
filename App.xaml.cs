@@ -48,8 +48,22 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 
+    // starts a new Znatch that waits for this one to end, then ends this one
+    public static void Restart()
+    {
+        System.Diagnostics.Process.Start(Environment.ProcessPath!, $"--after {Environment.ProcessId}");
+        Current.Shutdown();
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        // "Znatch.exe --cli …" talks to the running Znatch and ends; no window
+        var args = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(args, "--cli") is var ci and > 0) Environment.Exit(Cli.Run(args[(ci + 1)..]));
+        // a restart: the previous Znatch first finishes writing its files
+        if (Array.IndexOf(args, "--after") is var ai and > 0 && ai + 1 < args.Length && int.TryParse(args[ai + 1], out var pid))
+            try { System.Diagnostics.Process.GetProcessById(pid).WaitForExit(15000); } catch (ArgumentException) { }
+        Backup.ApplyPending(); // a copy chosen in Settings comes back before anything reads the files
         SetCurrentProcessExplicitAppUserModelID(AppId); // before any window: the taskbar takes the icon from our shortcut
         Omnibox.SelfCheck();
         AdBlock.SelfCheck();
@@ -60,8 +74,13 @@ public partial class App : Application
         Privacy.SelfCheck();
         Bookmarks.SelfCheck();
         SettingsFile.SelfCheck();
+        Secrets.SelfCheck();
+        Znatch.Agents.Danger.SelfCheck();
+        Znatch.Agents.Frontmatter.SelfCheck();
         Extensions.SelfCheck();
         Commands.SelfCheck();
+        Backup.SelfCheck();
+        Znatch.Agents.SubAgents.SelfCheck();
         // a hover or press animation that can't find its target must not close the browser with all its tabs:
         // log it and skip the animation. Every other error still surfaces.
         DispatcherUnhandledException += (_, ev) =>
@@ -74,6 +93,7 @@ public partial class App : Application
         var s = Settings.Current; // theme names from 0.1.0
         s.Theme = s.Theme switch { "Dark" => "czern", "Light" => "biel", "System" => "system", var k => k };
         ApplyTheme();
+        Backup.BeforeUpdate(); // a new version: keep a copy of what the old one left
         base.OnStartup(e);
     }
 

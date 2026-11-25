@@ -99,6 +99,13 @@ public partial class MainWindow : Window
 #if DEBUG
         if (Environment.GetCommandLineArgs().Contains("--smoke")) { _ = Smoke(); return; }
 #endif
+        if (KioskUrl is { } kiosk) // kiosk: one page, no session, nothing saved
+        {
+            _space = Tab.CurrentSpace = S.Spaces[0].Id;
+            RefreshTabViews();
+            StartKiosk(kiosk);
+            return;
+        }
         var s = Store.Load<Session?>("session.json", null);
         if (S.Spaces.Count == 0) S.Spaces.Add(new("main", "Główna", SpaceGlyphs[0], false));
         _space = SpaceById(S.Space)?.Id ?? S.Spaces[0].Id;
@@ -132,6 +139,9 @@ public partial class MainWindow : Window
         BuildSpaceBar();
         BuildRail();
         _sleeper.Start();
+        ServeCli(); // Znatch.exe --cli …
+        UpdateAgentButton();
+        StartScheduleTimer(); // only with the assistant on and something scheduled
         if (S.AdBlock || S.AntiTracking) _ = AdBlock.LoadAsync(); // the lists (~10 MB) only when something uses them
         // first start: the welcome screen, once (finishing or skipping marks it done)
         if (!S.Onboarded)
@@ -146,13 +156,14 @@ public partial class MainWindow : Window
     {
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemPreference; // static event: don't leak the window
         SaveSession();
-        History.Flush();
+        if (!Kiosk) History.Flush(); // a kiosk leaves no history (and mustn't write over a running Znatch's)
     }
 
     string? _savedSession;
 
     void SaveSession()
     {
+        if (Kiosk) return;
         var keep = AllOrdered().Where(t => !t.Private && !t.IsStart).ToList(); // private and Tor tabs leave no trace
         int Ix(Tab? t) => t == null ? -1 : keep.IndexOf(t);
         var session = new Session(
@@ -280,12 +291,14 @@ public partial class MainWindow : Window
         var core = wv.CoreWebView2;
         core.Settings.IsPasswordAutosaveEnabled = !t.Private;
         core.Settings.IsGeneralAutofillEnabled = !t.Private;
+        if (Kiosk) { core.Settings.AreDevToolsEnabled = false; core.Settings.AreBrowserAcceleratorKeysEnabled = false; } // no F12, Ctrl+P…
         ApplyProfile(t, core);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Peek); // Shift+click a link → preview
         if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
         if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
         RegisterDark(t, core);
         core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
+        core.DownloadStarting += (_, e) => { if (Kiosk) { e.Cancel = true; return; } RecordDownload(e); }; // a kiosk downloads nothing
 
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -322,6 +335,8 @@ public partial class MainWindow : Window
                 Dispatcher.InvokeAsync(() => { try { core.Navigate(clean); } catch (ArgumentException) { } });
                 return;
             }
+            // a tab the agent works in goes only where the run has a yes for (redirects and scripts included)
+            if (!AgentMayGo(t, e.Uri)) { e.Cancel = true; return; }
             // "always open this site in that space": the page goes there (an empty tab goes with it)
             if (!e.IsRedirected && !t.Private && !t.Rewake && e.NavigationKind == CoreWebView2NavigationKind.NewDocument
                 && RuleSpace(S.SpaceRules, e.Uri) is { } rs && rs != t.Space && SpaceById(rs) != null)
@@ -365,6 +380,8 @@ public partial class MainWindow : Window
         };
         core.NewWindowRequested += (_, e) =>
         {
+            if (Kiosk) { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } return; } // kiosk: one page only
+            if (!AgentMayGo(t, e.Uri)) { e.Handled = true; return; } // the agent's page can't open windows to sites without a yes
             // sign-in pop-ups ("Continue with Google"…) float over the page like a preview, in the tab's own
             // engine and profile (private, Tor and fresh spaces included), and close themselves when done
             if (PopupWindow.IsPopup(e))
@@ -377,6 +394,8 @@ public partial class MainWindow : Window
             // same network and profile as the opener: WebView2 can only adopt a window from its own environment,
             // and a Tor page's popup must never load outside Tor
             var nt = new Tab { Url = e.Uri, Title = e.Uri, Private = t.Private, Tor = t.Tor, Space = t.Space, Group = t.Group, Pending = (e, e.GetDeferral()) };
+            // a window the agent's page opens is the agent's too: its navigations need the same yes
+            if (_agentRuns.TryGetValue(t, out var ar) && !ar.Token.IsCancellationRequested) { Mark(ar, nt); ar.Opened.Add(nt); }
             Insert(nt);
             // a page in another space opened it: it waits there, it doesn't pull you over
             if (t.Space == _space) Activate(nt); else _ = Wake(nt);
@@ -655,6 +674,7 @@ public partial class MainWindow : Window
 
     void OnPageMessage(Tab t, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if (Kiosk) return; // no previews, no "Zapytaj AI", no hiding in a kiosk
         // trust boundary: only the top page of this site may add hide rules or open a preview
         if (t.Host.Length == 0 || !Uri.TryCreate(e.Source, UriKind.Absolute, out var src) ||
             src.Host.Replace("www.", "") != t.Host.Replace("www.", "")) return;
@@ -1249,6 +1269,7 @@ public partial class MainWindow : Window
         if ((S.AdBlock || S.AntiTracking) && !AdBlock.Loaded) _ = AdBlock.LoadAsync(); // blocking just switched on
         UpdateTips();
         UpdateShield();
+        UpdateAgentButton();
         bool theme = App.ApplyTheme();
         if (theme) Logos.ForgetThemeMarks(); // near-black brand marks follow the new text colour
         var layout = LayoutKey();
@@ -1428,6 +1449,7 @@ public partial class MainWindow : Window
         ["new-tab"] = Do(() => OpenStart()),
         ["private"] = Do(() => OpenStart(priv: true)),
         ["private-space"] = Do(ToggleIncognito),
+        ["assistant"] = Do(ToggleAgent),
         ["tor"] = Do(() => OpenStart(tor: true)),
         ["close"] = Do(() => Close(_active)),
         ["reopen"] = Do(Reopen),
@@ -1468,6 +1490,7 @@ public partial class MainWindow : Window
 
     void OnKey(object sender, KeyEventArgs e)
     {
+        if (Kiosk) return; // no browser shortcuts in a kiosk
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool ctrl = Down(0x11), shift = Down(0x10), leftAlt = Down(0xA4), altGr = Down(0xA5);
         if (altGr) return; // AltGr (ą, ł, ń… on Polish keyboards) arrives as Ctrl+Alt

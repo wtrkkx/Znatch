@@ -21,6 +21,7 @@ public sealed class Tab : INotifyPropertyChanged
     public string Title { get => _title; set => Set(ref _title, value); }
     public bool Pinned { get => _pinned; set => Set(ref _pinned, value); }
     public bool Private { get; init; }
+    public string Id { get; } = Guid.NewGuid().ToString("N")[..6]; // how the assistant names a tab
     // which space the tab lives in; new tabs go to the one you're in
     public static string CurrentSpace { get; set; } = "main";
     public string Space { get; set; } = CurrentSpace;

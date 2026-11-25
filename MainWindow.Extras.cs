@@ -234,6 +234,7 @@ public partial class MainWindow
     // Znatch menu. The choice goes back to the browser, which carries it out as before.
     async void ShowPageMenu(Tab t, CoreWebView2ContextMenuRequestedEventArgs e)
     {
+        if (Kiosk) { e.Handled = true; return; } // no menu in a kiosk
         if (e.MenuItems.Count == 0) return;
         var deferral = e.GetDeferral();
         e.Handled = true;

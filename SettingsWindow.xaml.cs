@@ -54,6 +54,7 @@ public partial class SettingsWindow : Window
         var keys = new ListCollectionView(Commands.All);
         keys.GroupDescriptions.Add(new PropertyGroupDescription(nameof(Command.Group)));
         KeyList.ItemsSource = keys;
+        LoadAi();
         _ready = true;
 
         if (page == "panels") TabPanels.IsChecked = true;
@@ -244,6 +245,69 @@ public partial class SettingsWindow : Window
         RefreshPanels();
     }
 
+    // ---------- assistant ----------
+
+    void LoadAi()
+    {
+        var s = Settings.Current;
+        AiBox.IsChecked = s.AiEnabled;
+        AgentNameBox.Text = s.AgentName;
+        LimitBox.Text = s.AgentDailyLimitUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        KeyState.Text = Secrets.Has(Secrets.ApiKey) ? "Klucz jest w Menedżerze poświadczeń Windows (zaszyfrowany, nigdy w pliku)." : "Brak klucza. Weź go z platform.claude.com → API Keys.";
+        CdpBox.IsChecked = s.CdpEnabled;
+        CdpInfo.Text = s.CdpEnabled && MainWindow.CdpPort > 0
+            ? $"Działa tylko na tym komputerze: http://127.0.0.1:{MainWindow.CdpPort} (Playwright: chromium.connectOverCDP). Port losowy, zmienia się przy każdym starcie. Chromium nie ma tu tokenu: póki to włączone, programy na tym komputerze mogą sterować przeglądarką i czytać jej ciasteczka."
+            : s.CdpEnabled ? "Zadziała po ponownym uruchomieniu Znatch." : "Wyłączone. Włączone działa tylko na 127.0.0.1, na losowym porcie.";
+    }
+
+    void OnAiChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        var s = Settings.Current;
+        bool cdpBefore = s.CdpEnabled;
+        s.AiEnabled = AiBox.IsChecked == true;
+        s.AgentName = AgentNameBox.Text.Trim() is { Length: > 0 } n ? n : "Asystent";
+        if (double.TryParse(LimitBox.Text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lim))
+            s.AgentDailyLimitUsd = Math.Clamp(lim, 0, 1000);
+        s.CdpEnabled = CdpBox.IsChecked == true;
+        s.Save();
+        LoadAi();
+        if (s.CdpEnabled != cdpBefore) CdpInfo.Text = "Zadziała po ponownym uruchomieniu Znatch.";
+        _changed();
+    }
+
+    void OnSaveKey(object sender, RoutedEventArgs e)
+    {
+        var k = KeyBox.Password.Trim();
+        KeyBox.Clear();
+        if (!k.StartsWith("sk-ant-")) { KeyState.Text = "To nie wygląda na klucz Claude (zaczyna się od sk-ant-)."; return; }
+        KeyState.Text = Secrets.Set(Secrets.ApiKey, k) ? "Zapisano w Menedżerze poświadczeń Windows." : "Nie udało się zapisać klucza.";
+    }
+
+    void OnDeleteKey(object sender, RoutedEventArgs e)
+    {
+        Secrets.Delete(Secrets.ApiKey);
+        LoadAi();
+    }
+
+    void OnRestoreBackup(object sender, RoutedEventArgs e)
+    {
+        var m = new ContextMenu { PlacementTarget = (UIElement)sender };
+        var copies = Backup.List();
+        if (copies.Count == 0) m.Items.Add(new MenuItem { Header = "Brak kopii (powstają przed każdą aktualizacją)", IsEnabled = false });
+        foreach (var c in copies)
+        {
+            var mi = new MenuItem { Header = $"{c.At:d MMM yyyy HH:mm} · {c.Name}" };
+            mi.Click += (_, _) =>
+            {
+                Backup.Restore(c); // applied on the next start, before anything reads the files
+                App.Restart();
+            };
+            m.Items.Add(mi);
+        }
+        m.IsOpen = true;
+    }
+
     void OnExportSettings(object sender, RoutedEventArgs e)
     {
         var d = new Microsoft.Win32.SaveFileDialog { FileName = $"znatch-{DateTime.Now:yyyy-MM-dd}.json", Filter = "Ustawienia Znatch|*.json" };
@@ -263,8 +327,7 @@ public partial class SettingsWindow : Window
             return;
         }
         // layout, spaces and keys are read at start: Znatch starts again with them (tabs come back)
-        System.Diagnostics.Process.Start(Environment.ProcessPath!);
-        Application.Current.Shutdown();
+        App.Restart();
     }
 
     void OnClearHistory(object sender, RoutedEventArgs e)
