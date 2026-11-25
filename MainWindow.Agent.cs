@@ -481,6 +481,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return; } // closed meanwhile
         var core = wv.CoreWebView2;
         core.Profile.PreferredColorScheme = App.Scheme;
+        await PageShield.Attach(core, env, CurrentSpace.Incognito); // the same ad and tracking protection as a tab
         core.NewWindowRequested += (_, e) => { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } };
         try { core.Navigate(url); } catch (ArgumentException) { }
     }
