@@ -1,0 +1,309 @@
+﻿using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace Znatch;
+
+public sealed class PanelToggle(PanelDef def, bool on)
+{
+    public PanelDef Def { get; } = def;
+    public bool On { get; set; } = on;
+}
+
+// Settings as a popup over the browser (like Search's page preview): dimmed backdrop, a card that springs in,
+// section tabs across the top with a gliding indicator.
+public partial class SettingsWindow : Window
+{
+    readonly Action _changed;
+    readonly bool _ready;
+    bool _closing;
+
+    public SettingsWindow(Window owner, Action changed, string? page = null)
+    {
+        _changed = changed;
+        Owner = owner;
+        InitializeComponent();
+        CoverOwner();
+        // the card always fits the window it covers, close button included
+        CardBox.Width = Math.Min(700, Width - 24);
+        CardBox.MaxHeight = Math.Max(200, Height - (Height > 520 ? 80 : 24));
+
+        var s = Settings.Current;
+        Layout.SelectedIndex = s.TopTabs ? 1 : 0;
+        var themes = new ListCollectionView(App.Themes.ToList());
+        themes.GroupDescriptions.Add(new PropertyGroupDescription("Value.Group"));
+        Theme.ItemsSource = themes;
+        Theme.SelectedItem = App.Themes.FirstOrDefault(p => p.Key == s.Theme, App.Themes.First());
+        var engines = new ListCollectionView(Settings.Engines.ToList());
+        engines.GroupDescriptions.Add(new PropertyGroupDescription(nameof(EngineDef.Group)));
+        Engine.ItemsSource = engines;
+        Engine.SelectedItem = Settings.EngineByName(s.Engine);
+        AdBlockBox.IsChecked = s.AdBlock;
+        AdInfo.Text = $"EasyList: {AdBlock.AdCount:N0} domen reklamowych, odświeżane co tydzień";
+        TrackingBox.IsChecked = s.AntiTracking;
+        TrackInfo.Text = $"EasyPrivacy: {AdBlock.TrackerCount:N0} domen śledzących · usuwa znaczniki z linków (utm, fbclid, gclid…) · wysyła „nie śledź” (GPC)";
+        RefreshPanels();
+        OptionList.ItemsSource = SharedUi.Options();
+        var imports = SharedUi.Imports();
+        ImportList.ItemsSource = imports;
+        ImportEmpty.Visibility = imports.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SharedUi.Wire(this, changed); // customization switches and import buttons
+        var keys = new ListCollectionView(Commands.All);
+        keys.GroupDescriptions.Add(new PropertyGroupDescription(nameof(Command.Group)));
+        KeyList.ItemsSource = keys;
+        _ready = true;
+
+        if (page == "panels") TabPanels.IsChecked = true;
+        else if (page == "privacy") TabPrivacy.IsChecked = true;
+    }
+
+    // the popup covers the browser window exactly, wherever and however big it is
+    void CoverOwner()
+    {
+        var r = WindowRect.Of(Owner);
+        Left = r.Left; Top = r.Top; Width = r.Width; Height = r.Height;
+    }
+
+    void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        // backdrop fades, the card springs up from slightly smaller and lower
+        Backdrop.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.5, Ms(220)));
+        var g = (TransformGroup)CardBox.RenderTransform;
+        var spring = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut };
+        var pop = new DoubleAnimation(0.92, 1, Ms(380)) { EasingFunction = spring };
+        ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        ((TranslateTransform)g.Children[1]).BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(24, 0, Ms(380)) { EasingFunction = spring });
+        CardBox.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(180)));
+        MoveIndicator(animate: false);
+        Tor.FindPortAsync().ContinueWith(t => Dispatcher.Invoke(() => ShowTor(t.Result)));
+    }
+
+    static Duration Ms(int ms) => new(TimeSpan.FromMilliseconds(ms));
+
+    void CloseAnimated()
+    {
+        if (_closing) return;
+        _closing = true;
+        StopRecording(); // the command list outlives this window
+        var g = (TransformGroup)CardBox.RenderTransform;
+        var shrink = new DoubleAnimation(0.96, Ms(150)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+        ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+        ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+        Backdrop.BeginAnimation(OpacityProperty, new DoubleAnimation(0, Ms(160)));
+        var fade = new DoubleAnimation(0, Ms(150));
+        fade.Completed += (_, _) => Close();
+        CardBox.BeginAnimation(OpacityProperty, fade);
+    }
+
+    void OnCloseClick(object sender, RoutedEventArgs e) => CloseAnimated();
+    void OnBackdropClick(object sender, MouseButtonEventArgs e) => CloseAnimated();
+
+    void OnKey(object sender, KeyEventArgs e)
+    {
+        if (_recording != null && Keyboard.FocusedElement == _recordBtn) { RecordKey(e); return; }
+        if (e.Key != Key.Escape) return;
+        CloseAnimated();
+        e.Handled = true;
+    }
+
+    // ---------- shortcuts ----------
+
+    Command? _recording;
+    Button? _recordBtn;
+
+    // listening lasts while its button has the keyboard: click or tab elsewhere and it stops
+    void OnKeyRecord(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not Command c) return;
+        StopRecording();
+        _recording = c;
+        _recordBtn = (Button)sender;
+        _recordBtn.Focus();
+        _recordBtn.LostKeyboardFocus += OnRecordFocusLost;
+        c.Recording = true;
+        Note(null);
+    }
+
+    void OnRecordFocusLost(object sender, KeyboardFocusChangedEventArgs e) => StopRecording();
+
+    void StopRecording()
+    {
+        if (_recordBtn != null) _recordBtn.LostKeyboardFocus -= OnRecordFocusLost;
+        if (_recording != null) _recording.Recording = false;
+        _recording = null;
+        _recordBtn = null;
+    }
+
+    void OnKeyReset(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not Command c) return;
+        Commands.Reset(c);
+        Settings.Current.Save();
+        Note($"{c.Label}: domyślny skrót");
+    }
+
+    // the next key combination becomes the command's shortcut
+    void RecordKey(KeyEventArgs e)
+    {
+        var c = _recording!;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        e.Handled = true;
+        if (key == Key.Escape) { Stop(); return; }
+        // the same keys the browser reads: physical state, left Alt only (AltGr types letters like ą, ł)
+        if (Commands.Down(0xA5)) { Note("AltGr pisze znaki (ą, ł…) — użyj lewego Alt"); return; }
+        if (key == Key.Back && !Commands.Down(0x11) && !Commands.Down(0x10) && !Commands.Down(0xA4))
+        {
+            Settings.Current.Keys[c.Id] = [];
+            Settings.Current.Save();
+            Stop();
+            Note($"{c.Label}: bez skrótu");
+            return;
+        }
+        if (Commands.Gesture(key, Commands.Down(0x11), Commands.Down(0x10), Commands.Down(0xA4)) is not { } g)
+            return; // a modifier on its own: keep listening
+        if (!Commands.Valid(g)) { Note("Skrót potrzebuje Ctrl albo Alt (albo klawisza F1–F24)"); return; }
+        if (g is "Ctrl+1" or "Ctrl+2" or "Ctrl+3" or "Ctrl+4" or "Ctrl+5" or "Ctrl+6" or "Ctrl+7" or "Ctrl+8" or "Ctrl+9")
+        { Note("Ctrl+1–9 przełącza karty i zostaje"); return; }
+        var lost = Commands.Assign(c, g);
+        Settings.Current.Save();
+        Stop();
+        Note(lost != null ? $"{g} → {c.Label} (zabrany z: {lost.Label})" : $"{g} → {c.Label}");
+
+        void Stop() => StopRecording();
+    }
+
+    void Note(string? text)
+    {
+        KeyNote.Text = text ?? "";
+        KeyNote.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // ---------- section tabs ----------
+
+    void OnTab(object sender, RoutedEventArgs e)
+    {
+        if (Pages == null) return; // during InitializeComponent
+        var pages = new FrameworkElement[] { PageLook, PageSearch, PagePanels, PageCustom, PagePrivacy, PageKeys };
+        var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabKeys };
+        int i = Array.IndexOf(tabs, sender);
+        if (i < 0) return;
+        for (int k = 0; k < pages.Length; k++)
+            if (k != i) pages[k].Visibility = Visibility.Collapsed;
+        var page = pages[i];
+        page.Visibility = Visibility.Visible;
+        // pose to pose: the new page slides in from the side you moved towards
+        var tr = new TranslateTransform();
+        page.RenderTransform = tr;
+        tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(i > _page ? 18 : -18, 0, Ms(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(200)));
+        _page = i;
+        MoveIndicator(animate: IsLoaded);
+    }
+
+    int _page;
+
+    void MoveIndicator(bool animate)
+    {
+        var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabKeys };
+        var tab = tabs[_page];
+        Tabs.UpdateLayout(); // the chosen tab just turned SemiBold and got wider
+        if (tab.ActualWidth < 1) { Dispatcher.InvokeAsync(() => MoveIndicator(false), System.Windows.Threading.DispatcherPriority.Loaded); return; }
+        double x = tab.TranslatePoint(new Point(), Tabs).X;
+        var tr = (TranslateTransform)TabInd.RenderTransform;
+        var ease = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut };
+        if (!animate) { TabInd.Width = tab.ActualWidth; tr.X = x; return; }
+        TabInd.BeginAnimation(WidthProperty, new DoubleAnimation(tab.ActualWidth, Ms(300)) { EasingFunction = ease });
+        tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, Ms(300)) { EasingFunction = ease });
+    }
+
+    // ---------- values ----------
+
+    void OnChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        var s = Settings.Current;
+        s.TopTabs = Layout.SelectedIndex == 1;
+        var before = s.Theme;
+        if (Theme.SelectedItem is KeyValuePair<string, ThemeDef> t) s.Theme = t.Key;
+        if (Engine.SelectedItem is EngineDef en) s.Engine = en.Name;
+        s.AdBlock = AdBlockBox.IsChecked == true;
+        s.AntiTracking = TrackingBox.IsChecked == true;
+        s.Save();
+        _changed();
+        if (s.Theme != before) RefreshLogos();
+    }
+
+    // near-black brand marks (OpenAI, X…) are drawn in the text colour: redraw them for the new theme
+    void RefreshLogos()
+    {
+        ((ListCollectionView)Engine.ItemsSource).Refresh();
+        RefreshPanels();
+    }
+
+    void OnClearHistory(object sender, RoutedEventArgs e)
+    {
+        History.Clear();
+        Cleared.Text = "Historia wyczyszczona.";
+    }
+
+    // ---------- panels ----------
+
+    void RefreshPanels()
+    {
+        PanelGroups.ItemsSource = SharedUi.PanelGroups();
+        CustomList.ItemsSource = Settings.Current.CustomPanels.ToList();
+    }
+
+    void OnPanelToggle(object sender, RoutedEventArgs e) => SharedUi.TogglePanel(sender, _changed);
+
+    void OnAddPanel(object sender, RoutedEventArgs e)
+    {
+        var name = NewPanelName.Text.Trim();
+        // only real web addresses become panels (Postel, within reason: "notion.so" is fine)
+        var url = Omnibox.Resolve(NewPanelUrl.Text, "x:");
+        // a real web address with a host (a bare "https://" or one with spaces would crash Navigate later)
+        if (name.Length == 0 || url == null || !Uri.TryCreate(url, UriKind.Absolute, out var u)
+            || u.Scheme is not ("http" or "https") || u.Host.Length == 0)
+        {
+            PanelError.Text = "Podaj nazwę i adres strony, np. Notion i notion.so";
+            return;
+        }
+        // panels are kept by name: two with one name would share one page
+        if (Settings.BuiltinPanels.Concat(Settings.Current.CustomPanels).Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            PanelError.Text = "Panel o tej nazwie już istnieje";
+            return;
+        }
+        url = u.AbsoluteUri;
+        Settings.Current.CustomPanels.Add(new PanelDef(name, url, name[..Math.Min(2, name.Length)], "Własne"));
+        Settings.Current.Save();
+        NewPanelName.Text = NewPanelUrl.Text = PanelError.Text = "";
+        RefreshPanels();
+        _changed();
+    }
+
+    void OnRemovePanel(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not PanelDef p) return;
+        Settings.Current.CustomPanels.Remove(p);
+        Settings.Current.Save();
+        RefreshPanels();
+        _changed();
+    }
+
+    // ---------- Tor ----------
+
+    async void OnCheckTor(object sender, RoutedEventArgs e)
+    {
+        TorStatus.Text = "Sprawdzam…";
+        ShowTor(await Tor.FindPortAsync());
+    }
+
+    void ShowTor(int port) => TorStatus.Text = port > 0
+        ? $"Tor działa na porcie {port} — możesz otwierać karty Tor."
+        : "Nie widzę Tora. Włącz Tor Browser albo usługę tor i kliknij Sprawdź.";
+}

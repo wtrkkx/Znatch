@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Znatch</AssemblyName>
+    <Version>0.8.0</Version>
+    <Product>Znatch</Product>
+    <ApplicationIcon>Assets\znatch.ico</ApplicationIcon>
+    <!-- ThemeMode (Fluent / Windows 11 look) is still marked experimental -->
+    <NoWarn>WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <Resource Include="Assets\znatch.ico" />
+    <Resource Include="Assets\logos\*.png" />
+    <Resource Include="Assets\brands.json" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+</Project>

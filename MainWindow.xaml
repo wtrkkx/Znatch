@@ -1,0 +1,1193 @@
+﻿<Window x:Class="Znatch.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+        xmlns:local="clr-namespace:Znatch"
+        Title="Znatch" Width="1280" Height="800" MinWidth="560" MinHeight="400"
+        Icon="Assets/znatch.ico"
+        Background="{DynamicResource ZBg}" Foreground="{DynamicResource ZText}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        Loaded="OnLoaded" Closing="OnClosing" Deactivated="OnDeactivated" PreviewKeyDown="OnKey"
+        StateChanged="OnStateChanged" DpiChanged="OnDpiChanged" SourceInitialized="OnSourceInitialized"
+        SizeChanged="OnSizeChanged">
+
+    <!-- own title bar: the strip reaches the top edge, like Search.
+         A 1px glass edge (not 0) keeps Windows 11's rounded corners and shadow: with 0, WindowChrome sets a square region. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44" GlassFrameThickness="0,0,0,1" ResizeBorderThickness="8"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <sys:String x:Key="CloseTip">Zamknij</sys:String>
+        <ItemsPanelTemplate x:Key="VPanel"><StackPanel /></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="HPanel"><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="Wrap"><WrapPanel /></ItemsPanelTemplate>
+        <sys:Double x:Key="TabW">NaN</sys:Double>  <!-- 198 with tabs on top, free in the sidebar -->
+
+        <!-- set per layout in ApplyLayout -->
+        <sys:Double x:Key="TabH">38</sys:Double>
+        <CornerRadius x:Key="TabR">12</CornerRadius>
+        <Visibility x:Key="PillVis">Visible</Visibility>
+        <Thickness x:Key="TabInset">0</Thickness>
+
+        <LinearGradientBrush x:Key="TitleFade" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="Black" Offset="0" />
+            <GradientStop Color="Black" Offset="0.82" />
+            <GradientStop Color="Transparent" Offset="1" />
+        </LinearGradientBrush>
+
+
+        <!-- Motion vocabulary. Snappy: in 90-180 ms, out faster than in.
+             Slow in/out for fades, ease-out for arrivals, ease-in for exits, a small overshoot for follow-through. -->
+        <CubicEase x:Key="In" EasingMode="EaseIn" />
+        <BackEase x:Key="Spring" EasingMode="EaseOut" Amplitude="0.35" />
+
+        <!-- round icon button. The whole box is the hit area; the visible circle sits inside it (bigger hit areas).
+             Pressing squashes it, releasing springs it back past 1 and settles (squash and stretch, follow-through). -->
+        <Style x:Key="Ghost" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Grid x:Name="B" Margin="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
+                                <Border x:Name="H" CornerRadius="9" Background="{DynamicResource ZHover}" Opacity="0" />
+                                <Border x:Name="P" CornerRadius="9" Background="{DynamicResource ZActive}" Opacity="0" />
+                                <ContentPresenter x:Name="C" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.75" />
+                            </Grid>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" EasingFunction="{StaticResource InOut}" />
+                                            <DoubleAnimation Storyboard.TargetName="C" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" EasingFunction="{StaticResource InOut}" />
+                                            <DoubleAnimation Storyboard.TargetName="C" Storyboard.TargetProperty="Opacity" To="0.75" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="0.86" Duration="0:0:0.07" EasingFunction="{StaticResource Out}" />
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0.86" Duration="0:0:0.07" EasingFunction="{StaticResource Out}" />
+                                            <DoubleAnimation Storyboard.TargetName="P" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.07" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="P" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- minimize / maximize / close: 46x36 hit areas, rounded visual inside -->
+        <Style x:Key="Cap" TargetType="Button" BasedOn="{StaticResource Ghost}">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Grid x:Name="B" Margin="3" RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
+                                <Border x:Name="H" CornerRadius="10" Background="{DynamicResource ZHover}" Opacity="0" />
+                                <Border x:Name="R" CornerRadius="10" Background="{DynamicResource ZRed}" Opacity="0" />
+                                <ContentPresenter x:Name="C" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.8" />
+                            </Grid>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="C" Property="Opacity" Value="1" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" EasingFunction="{StaticResource InOut}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" EasingFunction="{StaticResource InOut}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="Tag" Value="close" />
+                                </MultiTrigger.Conditions>
+                                <Setter Property="Foreground" Value="White" />
+                                <MultiTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="R" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.EnterActions>
+                                <MultiTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="R" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.ExitActions>
+                            </MultiTrigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="0.9" Duration="0:0:0.07" />
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0.9" Duration="0:0:0.07" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.24" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="B" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.24" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- "Nowa karta" row right under the tabs: big, close to where the eye already is (Fitts) -->
+        <Style x:Key="Row" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
+            <Setter Property="Height" Value="{DynamicResource TabH}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Margin" Value="1" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform><ScaleTransform x:Name="S" /></Grid.RenderTransform>
+                            <Grid Margin="{DynamicResource TabInset}">
+                                <Border x:Name="H" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZHover}" Opacity="0" />
+                                <ContentPresenter Margin="12,0,12,0" VerticalAlignment="Center" />
+                            </Grid>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" EasingFunction="{StaticResource InOut}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" EasingFunction="{StaticResource InOut}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.07" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="0.92" Duration="0:0:0.07" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.24" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.24" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- address field: a pill with a search glyph and an accent focus ring -->
+        <Style x:Key="PillBox" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource ZText}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource ZAccent}" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Grid>
+                            <Border x:Name="B" CornerRadius="12" Background="{DynamicResource ZField}"
+                                    BorderBrush="{DynamicResource ZStroke}" BorderThickness="1" />
+                            <Border x:Name="F" CornerRadius="12" BorderBrush="{DynamicResource ZAccent}"
+                                    BorderThickness="1.5" Opacity="0" />
+                            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="12" Opacity="0.55"
+                                       Margin="13,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="32,0,56,0" VerticalAlignment="Center"
+                                          Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZSurface}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="F" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" EasingFunction="{StaticResource InOut}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="F" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" EasingFunction="{StaticResource InOut}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- start screen toggles (Prywatnie / Tor): pill, tinted with the accent when on -->
+        <Style x:Key="PillToggle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="B" CornerRadius="10" Padding="12,6" Background="{DynamicResource ZField}"
+                                BorderBrush="{DynamicResource ZStroke}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform><ScaleTransform x:Name="S" /></Border.RenderTransform>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZTint}" />
+                                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource ZAccent}" />
+                                <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" From="0.9" To="1" Duration="0:0:0.3" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" From="0.9" To="1" Duration="0:0:0.3" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- most visited sites (frequency of use): a lifted tile with a colour monogram -->
+        <DataTemplate x:Key="SiteTemplate" DataType="{x:Type local:SiteTile}">
+            <Button Click="OnSiteTile" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" Margin="5" ToolTip="{Binding Url}"
+                    AutomationProperties.Name="{Binding Title}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="T" Width="96" Height="88" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <TransformGroup><ScaleTransform /><TranslateTransform /></TransformGroup>
+                            </Grid.RenderTransform>
+                            <Border x:Name="B" CornerRadius="18" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" />
+                            <StackPanel VerticalAlignment="Center">
+                                <Grid Width="42" Height="42">
+                                    <Border CornerRadius="12" Background="{DynamicResource ZField}" BorderBrush="{DynamicResource ZStroke}" BorderThickness="1"
+                                            Visibility="{Binding NoIconVisibility}">
+                                        <TextBlock Text="{Binding Mono}" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource ZMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border CornerRadius="12" Background="Transparent" Visibility="{Binding IconVisibility}">
+                                        <Image Source="{Binding Icon}" Margin="9" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Text="{Binding Title}" FontSize="11.5" Margin="6,8,6,0" HorizontalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ZMuted}" />
+                            </StackPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZField}" />
+                                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource ZEdge}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="RenderTransform.Children[1].Y" To="-4" Duration="0:0:0.24" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="RenderTransform.Children[1].Y" To="0" Duration="0:0:0.18" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleX" To="0.94" Duration="0:0:0.07" />
+                                            <DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleY" To="0.94" Duration="0:0:0.07" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleX" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleY" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </DataTemplate>
+
+        <!-- side panel rail button (Opera GX style): monogram until the site's icon arrives; accent marker when open -->
+        <DataTemplate x:Key="RailTemplate" DataType="{x:Type local:RailItem}">
+            <Grid Height="46" Width="52">
+                <Border x:Name="Mark" Width="3" Height="18" CornerRadius="1.5" HorizontalAlignment="Left" Margin="1,0,0,0"
+                        Background="{DynamicResource ZAccent}" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform><ScaleTransform ScaleY="0" /></Border.RenderTransform>
+                </Border>
+                <Button Click="OnRailClick" Cursor="Hand" Focusable="False" ToolTip="{Binding Def.Name}"
+                        AutomationProperties.Name="{Binding Def.Name}" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Grid Width="38" Height="38" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform><ScaleTransform x:Name="S" /></Grid.RenderTransform>
+                                <Border x:Name="H" CornerRadius="13" Background="{DynamicResource ZHover}" Opacity="0" />
+                                <Border CornerRadius="10" Margin="5" Background="{DynamicResource ZField}" Visibility="{Binding NoIconVisibility}">
+                                    <TextBlock Text="{Binding Def.Mono}" FontWeight="SemiBold" FontSize="10.5"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <!-- the bare logo, no box: near-black marks are drawn in the theme's text colour (Logos.Brand) -->
+                                <Border Margin="5" Background="Transparent" Visibility="{Binding IconVisibility}">
+                                    <Image Source="{Binding Icon}" Margin="2" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="H" Property="Opacity" Value="1" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Trigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="0.86" Duration="0:0:0.07" />
+                                                <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="0.86" Duration="0:0:0.07" />
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.EnterActions>
+                                    <Trigger.ExitActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.28" EasingFunction="{StaticResource Settle}" />
+                                                <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.28" EasingFunction="{StaticResource Settle}" />
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.ExitActions>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Active}" Value="True">
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.28" EasingFunction="{StaticResource Settle}" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.1" />
+                                <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0" Duration="0:0:0.12" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- one template for every tab; pinned tabs become round tiles with their icon or letter -->
+        <DataTemplate x:Key="TabTemplate" DataType="{x:Type local:Tab}">
+            <Grid x:Name="Root" Height="{DynamicResource TabH}" Width="{DynamicResource TabW}" Margin="1" Background="Transparent" Cursor="Hand"
+                  MouseLeftButtonUp="OnTabClick" MouseUp="OnTabMouseUp" ContextMenuOpening="OnTabMenu"
+                  PreviewMouseLeftButtonDown="OnTabPress" MouseMove="OnTabDrag" LostMouseCapture="OnTabDragLost"
+                  WindowChrome.IsHitTestVisibleInChrome="True" RenderTransformOrigin="0.5,0.5"
+                  ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                <Grid.ContextMenu><ContextMenu /></Grid.ContextMenu>
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform />      <!-- 0: press squash -->
+                        <TranslateTransform />  <!-- 1: arrival along an arc -->
+                        <ScaleTransform />      <!-- 2: close wind-up -->
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <!-- closing folds the slot away, so the neighbours slide in instead of jumping -->
+                <Grid.LayoutTransform><ScaleTransform /></Grid.LayoutTransform>
+                <Grid Margin="{DynamicResource TabInset}">
+                <Border x:Name="Tile" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZField}"
+                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" Visibility="Collapsed" />
+                <Border x:Name="Hover" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZHover}" Opacity="0" />
+                <!-- raised: lighter surface + lit top rim and shaded bottom edge (one light source, from above) -->
+                <Border x:Name="Active" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZActive}"
+                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" Opacity="0" />
+                <Grid x:Name="PillHost">
+                    <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource ZAccent}"
+                            HorizontalAlignment="Left" Margin="4,0,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5"
+                            Visibility="{DynamicResource PillVis}">
+                        <Border.RenderTransform><ScaleTransform ScaleY="0" /></Border.RenderTransform>
+                    </Border>
+                </Grid>
+                <DockPanel x:Name="Content" Margin="12,0,4,0">
+                    <Grid x:Name="Glyph" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0">
+                        <Grid x:Name="GlyphInner" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
+                            <Border x:Name="LetterBox" CornerRadius="5" Background="{DynamicResource ZHover}">
+                                <TextBlock x:Name="Letter" Text="{Binding Letter}" FontWeight="SemiBold" FontSize="10"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Image x:Name="Icon" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Opacity="0">
+                                <Image.Effect><BlurEffect x:Name="IconBlur" Radius="6" /></Image.Effect>
+                            </Image>
+                        </Grid>
+                        <!-- loading: a ring spins around the shrunken glyph (secondary action) -->
+                        <Path x:Name="Spin" Data="M8,1 A7,7 0 1 1 1,8" Stroke="{DynamicResource ZAccent}" StrokeThickness="1.6"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Opacity="0"
+                              RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                            <Path.RenderTransform><RotateTransform /></Path.RenderTransform>
+                        </Path>
+                    </Grid>
+                    <!-- 26px hit area around a 20px visual; 10px glyph matches the 13px title weight -->
+                    <Button x:Name="CloseBtn" DockPanel.Dock="Right" Content="&#xE711;" FontSize="10" Width="28" Height="28"
+                            Padding="4" Style="{StaticResource Ghost}" Click="OnCloseClick" Opacity="0"
+                            ToolTip="{DynamicResource CloseTip}" AutomationProperties.Name="Zamknij kartę" />
+                    <!-- masked edge: a title that doesn't fit fades out instead of ending in "…".
+                         The mask is set only when it overflows (FitTitleMask): a mask turns off ClearType. -->
+                    <Grid Background="Transparent" ClipToBounds="True" SizeChanged="FitTitleMask">
+                        <TextBlock x:Name="Title" Text="{Binding Title}" TextTrimming="None" TextWrapping="NoWrap"
+                                   HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="FitTitleMask" />
+                    </Grid>
+                </DockPanel>
+                <!-- Alt or Ctrl held: the number Alt/Ctrl+1…9 jumps to, plain text at the right edge -->
+                <TextBlock x:Name="Num" Text="{Binding Badge}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"
+                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" Visibility="Collapsed" IsHitTestVisible="False" />
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <!-- arrival: x eases out while y eases in, so the tab travels along an arc and settles -->
+                <EventTrigger RoutedEvent="Loaded" SourceName="Root">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity"
+                                             From="0" To="1" Duration="0:0:0.16" EasingFunction="{StaticResource InOut}" />
+                            <DoubleAnimation Storyboard.TargetName="Root" EasingFunction="{StaticResource Spring}"
+                                             Storyboard.TargetProperty="RenderTransform.Children[1].X"
+                                             From="-14" To="0" Duration="0:0:0.28" />
+                            <DoubleAnimation Storyboard.TargetName="Root" EasingFunction="{StaticResource In}"
+                                             Storyboard.TargetProperty="RenderTransform.Children[1].Y"
+                                             From="8" To="0" Duration="0:0:0.28" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <!-- press: squash a little, spring back on release -->
+                <EventTrigger RoutedEvent="PreviewMouseLeftButtonDown" SourceName="Root">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleX" To="0.985" Duration="0:0:0.07" />
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleY" To="0.93" Duration="0:0:0.07" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <EventTrigger RoutedEvent="PreviewMouseLeftButtonUp" SourceName="Root">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleX" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleY" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <EventTrigger RoutedEvent="MouseLeave" SourceName="Root">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleX" To="1" Duration="0:0:0.2" />
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[0].ScaleY" To="1" Duration="0:0:0.2" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                    <Trigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" EasingFunction="{StaticResource InOut}" />
+                                <DoubleAnimation Storyboard.TargetName="CloseBtn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.09" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.EnterActions>
+                    <Trigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" EasingFunction="{StaticResource InOut}" />
+                                <DoubleAnimation Storyboard.TargetName="CloseBtn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.ExitActions>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsShown}" Value="True">
+                    <Setter TargetName="Title" Property="FontWeight" Value="SemiBold" />
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Active" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14" EasingFunction="{StaticResource InOut}" />
+                                <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                <DoubleAnimation Storyboard.TargetName="Pill" EasingFunction="{StaticResource Settle}"
+                                                 Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" From="0.2" To="1" Duration="0:0:0.28" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Active" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" EasingFunction="{StaticResource InOut}" />
+                                <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.1" />
+                                <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0" Duration="0:0:0.12" EasingFunction="{StaticResource In}" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+                <!-- blurred icon swap: the letter blurs out while the favicon blurs in -->
+                <DataTrigger Binding="{Binding HasIcon}" Value="True">
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="LetterBox" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" />
+                                <DoubleAnimation Storyboard.TargetName="Icon" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22" />
+                                <DoubleAnimation Storyboard.TargetName="IconBlur" Storyboard.TargetProperty="Radius" To="0" Duration="0:0:0.22" EasingFunction="{StaticResource Out}" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="LetterBox" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.16" />
+                                <DoubleAnimation Storyboard.TargetName="Icon" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" />
+                                <DoubleAnimation Storyboard.TargetName="IconBlur" Storyboard.TargetProperty="Radius" To="6" Duration="0:0:0.12" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+                <!-- loading: spinner appears at once (Doherty), glyph shrinks inside it, springs back when done -->
+                <DataTrigger Binding="{Binding Loading}" Value="True">
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="SpinSb">
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Spin" Storyboard.TargetProperty="RenderTransform.(RotateTransform.Angle)"
+                                                 From="0" To="360" Duration="0:0:0.9" RepeatBehavior="Forever" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Spin" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1" />
+                                <DoubleAnimation Storyboard.TargetName="GlyphInner" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="0.5" Duration="0:0:0.12" EasingFunction="{StaticResource Out}" />
+                                <DoubleAnimation Storyboard.TargetName="GlyphInner" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0.5" Duration="0:0:0.12" EasingFunction="{StaticResource Out}" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <PauseStoryboard BeginStoryboardName="SpinSb" />
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Spin" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" />
+                                <DoubleAnimation Storyboard.TargetName="GlyphInner" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.3" EasingFunction="{StaticResource Settle}" />
+                                <DoubleAnimation Storyboard.TargetName="GlyphInner" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.3" EasingFunction="{StaticResource Settle}" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+                <!-- close: a short wind-up (swells a touch), then it folds away, accelerating out -->
+                <DataTrigger Binding="{Binding Closing}" Value="True">
+                    <Setter TargetName="Root" Property="IsHitTestVisible" Value="False" />
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[2].ScaleX" To="1.03" Duration="0:0:0.07" EasingFunction="{StaticResource Out}" />
+                                <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="RenderTransform.Children[2].ScaleY" To="1.06" Duration="0:0:0.07" EasingFunction="{StaticResource Out}" />
+                                <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" To="0" BeginTime="0:0:0.07" Duration="0:0:0.14" EasingFunction="{StaticResource In}" />
+                                <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleX)" To="0" BeginTime="0:0:0.07" Duration="0:0:0.17" EasingFunction="{StaticResource In}" />
+                                <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0.07" Duration="0:0:0.17" EasingFunction="{StaticResource In}" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                </DataTrigger>
+                <!-- sleeping tab: dimmed, uses no RAM -->
+                <DataTrigger Binding="{Binding Asleep}" Value="True">
+                    <Setter TargetName="Title" Property="Opacity" Value="0.5" />
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.5" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Private}" Value="True">
+                    <Setter TargetName="Title" Property="FontStyle" Value="Italic" />
+                    <Setter TargetName="Letter" Property="Text" Value="&#xE727;" />
+                    <Setter TargetName="Letter" Property="FontFamily" Value="{StaticResource Icons}" />
+                </DataTrigger>
+                <!-- Tor tab: Tor's purple, so you always know which network you are on -->
+                <DataTrigger Binding="{Binding Tor}" Value="True">
+                    <Setter TargetName="Title" Property="FontStyle" Value="Italic" />
+                    <Setter TargetName="LetterBox" Property="Background" Value="#7D4698" />
+                    <Setter TargetName="Letter" Property="Text" Value="T" />
+                    <Setter TargetName="Letter" Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+                    <Setter TargetName="Letter" Property="Foreground" Value="White" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tiny}" Value="True">
+                    <Setter TargetName="Tile" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Title" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="CloseBtn" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="PillHost" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Content" Property="Margin" Value="15,0,0,0" />
+                    <Setter TargetName="Glyph" Property="Margin" Value="0" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasBadge}" Value="True">
+                    <Setter TargetName="Num" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="CloseBtn" Property="Visibility" Value="Hidden" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pinned}" Value="True">
+                    <Setter TargetName="Root" Property="Width" Value="46" />
+                    <Setter TargetName="Tile" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Title" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="CloseBtn" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="PillHost" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Content" Property="Margin" Value="15,0,0,0" />
+                    <Setter TargetName="Glyph" Property="Margin" Value="0" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid x:Name="Frame">
+        <DockPanel x:Name="RootDock">
+            <DockPanel x:Name="Strip">
+                <DockPanel.RenderTransform><TranslateTransform /></DockPanel.RenderTransform>
+                <Popup x:Name="Suggest" DockPanel.Dock="Top" PlacementTarget="{Binding ElementName=AddressBox}"
+                       Placement="Bottom" HorizontalOffset="-12" VerticalOffset="2" AllowsTransparency="True"
+                       PopupAnimation="Fade" StaysOpen="True" Width="464">
+                    <Border Background="{DynamicResource ZSurface}" CornerRadius="16" Padding="6" Margin="12,0,12,14"
+                            BorderThickness="1" BorderBrush="{DynamicResource ZEdge}">
+                        <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.3" /></Border.Effect>
+                        <ListBox x:Name="SuggestList" Background="Transparent" BorderThickness="0"
+                                 MaxHeight="420" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Focusable" Value="False" />
+                                    <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnSuggestClick" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="B" CornerRadius="10" Padding="11,7" Margin="0,1" Background="Transparent">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource ZTint}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:Suggestion}">
+                                    <StackPanel Background="Transparent" ClipToBounds="True">
+                                        <TextBlock Text="{Binding Title}" />
+                                        <TextBlock Text="{Binding Sub}" FontSize="11.5" Opacity="0.55" />
+                                        <!-- masked edge instead of "…" -->
+                                        <StackPanel.OpacityMask>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                <GradientStop Color="Black" Offset="0" />
+                                                <GradientStop Color="Black" Offset="0.9" />
+                                                <GradientStop Color="Transparent" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </StackPanel.OpacityMask>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </Popup>
+
+                <Popup x:Name="AskPop" AllowsTransparency="True" StaysOpen="True" Placement="Relative" PopupAnimation="None" Focusable="False">
+                    <Button x:Name="AskBtn" Click="OnAskClick" MouseEnter="OnAskHover" MouseLeave="OnAskLeave" Cursor="Hand" Focusable="False" Margin="6"
+                            AutomationProperties.Name="Zapytaj AI o zaznaczony tekst" RenderTransformOrigin="0.5,1">
+                        <Button.RenderTransform><ScaleTransform x:Name="AskScale" /></Button.RenderTransform>
+                        <StackPanel Orientation="Horizontal">
+                            <Image x:Name="AskLogo" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AskLabel" Margin="8,0,0,0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ZText}" />
+                        </StackPanel>
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="B" CornerRadius="10" Padding="9,6,12,6" Background="{DynamicResource ZSurface}"
+                                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                                    <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.28" /></Border.Effect>
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource ZActive}" />
+                                        <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource ZAccent}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Popup>
+
+                <StackPanel x:Name="Brand" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- stroke matched to the SemiBold 17px wordmark -->
+                    <Path Data="{StaticResource ZLogo}" Stroke="{DynamicResource ZText}" StrokeThickness="2.2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
+                    <TextBlock x:Name="BrandText" Margin="10,0,0,1" VerticalAlignment="Center"
+                               FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="17" FontWeight="SemiBold">
+                        <Run Text="znatch" /><Run Text="." Foreground="{DynamicResource ZAccent}" />
+                    </TextBlock>
+                </StackPanel>
+
+                <Grid x:Name="AddressBox" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <TextBox x:Name="Address" Style="{StaticResource PillBox}"
+                             PreviewKeyDown="OnAddressKey" TextChanged="OnAddressChanged"
+                             GotKeyboardFocus="OnAddressGotFocus" LostKeyboardFocus="OnAddressLostFocus"
+                             AutomationProperties.Name="Adres lub wyszukiwanie" />
+                    <TextBlock x:Name="Hint" Text="Szukaj lub wpisz adres" IsHitTestVisible="False" Opacity="0.45"
+                               Margin="34,0,56,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <!-- the shield: blocked count; click for this site's switches -->
+                    <Button x:Name="ShieldBtn" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0" Height="26"
+                            Click="OnShieldClick" Cursor="Hand" Focusable="False" Visibility="Collapsed"
+                            AutomationProperties.Name="Ochrona tej strony">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="B" CornerRadius="8" Padding="7,0" Background="Transparent">
+                                    <ContentPresenter VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ShieldGlyph" Text="&#xEA18;" FontFamily="{StaticResource Icons}" FontSize="13" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ShieldCount" Margin="5,0,0,0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ZMuted}" />
+                        </StackPanel>
+                    </Button>
+                    <Popup x:Name="ShieldPop" PlacementTarget="{Binding ElementName=ShieldBtn}" Placement="Bottom" VerticalOffset="6"
+                           HorizontalOffset="-250" StaysOpen="False" AllowsTransparency="True" PopupAnimation="None">
+                        <Border x:Name="ShieldCard" Width="300" Margin="12" CornerRadius="14" Padding="16,14" Background="{DynamicResource ZSurface}"
+                                BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.85,0">
+                            <Border.RenderTransform><ScaleTransform x:Name="ShieldScale" /></Border.RenderTransform>
+                            <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="5" Direction="270" Opacity="0.3" /></Border.Effect>
+                            <StackPanel>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="9" Background="{DynamicResource ZTint}" Margin="0,0,11,0">
+                                        <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="{DynamicResource ZAccent}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="ShieldHost" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="ShieldStats" FontSize="11.5" Foreground="{DynamicResource ZMuted}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Text="Na tej stronie" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" Margin="0,14,0,2" />
+                                <CheckBox x:Name="SiteAds" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Blokuj reklamy"
+                                          AutomationProperties.Name="Blokuj reklamy na tej stronie" />
+                                <CheckBox x:Name="SiteTracking" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Blokuj śledzenie"
+                                          AutomationProperties.Name="Blokuj śledzenie na tej stronie" />
+                                <Border Height="1" Background="{DynamicResource ZStroke}" Margin="0,10,0,8" />
+                                <TextBlock Text="Wszędzie" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" Margin="0,0,0,2" />
+                                <CheckBox x:Name="AllAds" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Bloker reklam"
+                                          AutomationProperties.Name="Bloker reklam wszędzie" />
+                                <CheckBox x:Name="AllTracking" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Ochrona przed śledzeniem"
+                                          AutomationProperties.Name="Ochrona przed śledzeniem wszędzie" />
+                                <DockPanel Margin="0,10,0,0">
+                                    <Button DockPanel.Dock="Right" Content="Więcej" Style="{StaticResource Pill}" Click="OnShieldSettings"
+                                            AutomationProperties.Name="Ustawienia prywatności" />
+                                    <TextBlock x:Name="ShieldNote" FontSize="11" Foreground="{DynamicResource ZMuted}" TextWrapping="Wrap"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </Grid>
+
+                <ItemsControl x:Name="PinnedList" ItemTemplate="{StaticResource TabTemplate}" Focusable="False" />
+
+                <!-- spaces: one small icon per set of tabs, plus "+" (built in code) -->
+                <StackPanel x:Name="SpaceBar" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True" />
+
+                <StackPanel x:Name="Buttons" Orientation="Horizontal">
+                    <!-- tabs on top / on the left, one click away -->
+                    <Button x:Name="LayoutBtn" Content="&#xE90C;" Style="{StaticResource Ghost}" Click="OnLayoutClick" MouseRightButtonUp="OnLayoutRightClick"
+                            AutomationProperties.Name="Przełącz położenie kart"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Button.RenderTransform><RotateTransform /></Button.RenderTransform>
+                    </Button>
+                    <Button x:Name="ExtBtn" Content="&#xEA86;" Style="{StaticResource Ghost}" Click="OnExtClick"
+                            AutomationProperties.Name="Rozszerzenia" />
+                    <Button x:Name="SettingsBtn" Content="&#xE713;" Style="{StaticResource Ghost}" Click="OnSettingsClick"
+                            AutomationProperties.Name="Ustawienia" />
+                </StackPanel>
+
+                <Button x:Name="NewTabRow" Style="{StaticResource Row}" Click="OnNewTabClick"
+                                AutomationProperties.Name="Nowa karta">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="12" Width="16"
+                                           TextAlignment="Center" VerticalAlignment="Center" />
+                                <TextBlock x:Name="NewTabText" Text="Nowa karta" Margin="10,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                <ScrollViewer x:Name="TabScroll" PreviewMouseWheel="OnTabWheel" Focusable="False">
+                    <ItemsControl x:Name="TabsList" ItemTemplate="{StaticResource TabTemplate}" Focusable="False" />
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- side panel rail (right edge): AI, messengers, music, your own sites -->
+            <DockPanel x:Name="Rail" DockPanel.Dock="Right" Width="52">
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,8">
+                    <Button Content="&#xE710;" Style="{StaticResource Ghost}" Click="OnRailAdd" HorizontalAlignment="Center"
+                            ToolTip="Dodaj panel" AutomationProperties.Name="Dodaj panel" />
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Hidden" Focusable="False">
+                    <ItemsControl x:Name="RailList" ItemTemplate="{StaticResource RailTemplate}" Focusable="False" Margin="0,2,0,0" />
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- the open panel: a rounded card that slides out next to the page -->
+            <Grid x:Name="PanelHost" DockPanel.Dock="Right" Width="0" ClipToBounds="True">
+                <Border x:Name="PanelCard" Margin="10,0,0,0" CornerRadius="14" Background="{DynamicResource ZCard}"
+                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Height="40" Margin="14,0,4,0">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="&#xE72C;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelReload"
+                                        ToolTip="Odśwież" AutomationProperties.Name="Odśwież panel" />
+                                <Button Content="&#xE8A7;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelToTab"
+                                        ToolTip="Otwórz w karcie" AutomationProperties.Name="Otwórz panel w karcie" />
+                                <Button x:Name="PanelCloseBtn" Content="&#xE711;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="11" Click="OnPanelClose" AutomationProperties.Name="Zamknij panel" />
+                            </StackPanel>
+                            <TextBlock x:Name="PanelTitle" VerticalAlignment="Center" Style="{StaticResource Heading}" FontSize="22" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <Grid x:Name="PanelView" Margin="1,0,1,1" />
+                    </DockPanel>
+                </Border>
+                <!-- drag the panel's left edge to resize -->
+                <Thumb x:Name="PanelGrip" Width="10" HorizontalAlignment="Left" Cursor="SizeWE" DragDelta="OnPanelResize"
+                       DragCompleted="OnPanelResized">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Border Background="Transparent">
+                                <Border x:Name="G" Width="4" Height="36" CornerRadius="2" Background="{DynamicResource ZText}" Opacity="0" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="G" Property="Opacity" Value="0.4" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+            </Grid>
+
+            <!-- page area: each page is a rounded card (built in code, up to four for split view).
+                 Columns/rows 0 and 2 hold pages, 1 is a divider. -->
+            <Grid x:Name="Host">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="0" />
+                    <ColumnDefinition Width="0" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="0" />
+                    <RowDefinition Height="0" />
+                </Grid.RowDefinitions>
+                <!-- start screen: type right away; engines next to the box like Firefox's one-off searches -->
+                <Grid x:Name="StartPage" Grid.ColumnSpan="3" Grid.RowSpan="3" Margin="1" ClipToBounds="True" Visibility="Collapsed"
+                      IsVisibleChanged="OnStartVisible">
+                    <StackPanel x:Name="StartBody" VerticalAlignment="Center" MaxWidth="660" Margin="24,-40,24,0">
+                        <!-- a small quiet mark; the search box is the hero, not the logo -->
+                        <Path x:Name="StartLogo" Data="{StaticResource ZLogo}" Stroke="{DynamicResource ZText}" StrokeThickness="3.2" Opacity="0.85"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Stretch="Uniform" Width="34" Height="34" />
+                        <Border x:Name="StartMode" HorizontalAlignment="Center" Margin="0,10,0,0" CornerRadius="9" Padding="12,5"
+                                Background="{DynamicResource ZTint}" Visibility="Collapsed">
+                            <TextBlock x:Name="StartModeText" FontSize="12" FontWeight="SemiBold" />
+                        </Border>
+
+                        <Grid x:Name="StartBox" Height="56" Margin="0,26,0,0">
+                            <Border CornerRadius="16" Background="{DynamicResource ZField}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                                <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.12" /></Border.Effect>
+                            </Border>
+                            <Border x:Name="StartRing" CornerRadius="16" BorderBrush="{DynamicResource ZAccent}" BorderThickness="1.5" Opacity="0" />
+                            <!-- like Firefox: the engine's logo in the box; click it (or Alt+↓) and the list of engines opens -->
+                            <Button x:Name="StartEngineBtn" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0"
+                                    Click="OnEngineMenu" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" RenderTransformOrigin="0.5,0.5"
+                                    ToolTip="Wybierz wyszukiwarkę (Alt+↓)" AutomationProperties.Name="Wybierz wyszukiwarkę">
+                                <Button.RenderTransform><ScaleTransform /></Button.RenderTransform>
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="H" CornerRadius="10" Padding="4" Background="Transparent">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border x:Name="StartBadge" Width="30" Height="30" CornerRadius="8" Background="Transparent">
+                                                    <Image Source="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="6"
+                                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                                </Border>
+                                                <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="9" Margin="6,0,2,0"
+                                                           VerticalAlignment="Center" Foreground="{DynamicResource ZMuted}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="H" Property="Background" Value="{DynamicResource ZHover}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                            <Popup x:Name="EnginePop" PlacementTarget="{Binding ElementName=StartBox}" Placement="Bottom" VerticalOffset="6"
+                                   HorizontalOffset="-12" AllowsTransparency="True" PopupAnimation="Fade" StaysOpen="False"
+                                   Closed="OnEngineMenuClosed">
+                                <Border Background="{DynamicResource ZSurface}" CornerRadius="14" Padding="6" Margin="12,0,12,14"
+                                        BorderThickness="1" BorderBrush="{DynamicResource ZEdge}">
+                                    <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270" Opacity="0.28" /></Border.Effect>
+                                    <ListBox x:Name="EngineList" Background="Transparent" BorderThickness="0" MaxHeight="440"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="OnEngineListKey">
+                                        <ListBox.GroupStyle>
+                                            <GroupStyle>
+                                                <GroupStyle.HeaderTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Margin="10,8,0,4"
+                                                                   Foreground="{DynamicResource ZMuted}" />
+                                                    </DataTemplate>
+                                                </GroupStyle.HeaderTemplate>
+                                            </GroupStyle>
+                                        </ListBox.GroupStyle>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+                                                <Setter Property="Cursor" Value="Hand" />
+                                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                                <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnEnginePicked" />
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="B" CornerRadius="9" Padding="8,6" Margin="0,1" Background="Transparent">
+                                                                <DockPanel>
+                                                                    <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="8" Margin="0,0,12,0" Background="Transparent">
+                                                                        <Image Source="{Binding Logo}" Margin="5" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                    </Border>
+                                                                    <TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="{StaticResource Icons}"
+                                                                               Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0" />
+                                                                    <StackPanel VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                                        <TextBlock Text="{Binding Note}" FontSize="11.5" Foreground="{DynamicResource ZMuted}" />
+                                                                    </StackPanel>
+                                                                </DockPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                                                                </Trigger>
+                                                                <Trigger Property="IsSelected" Value="True">
+                                                                    <Setter TargetName="B" Property="Background" Value="{DynamicResource ZTint}" />
+                                                                    <Setter TargetName="Check" Property="Opacity" Value="1" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                </Border>
+                            </Popup>
+                            <TextBox x:Name="StartInput" Margin="70,0,22,0" FontSize="17" Background="Transparent" BorderThickness="0"
+                                     Foreground="{DynamicResource ZText}" CaretBrush="{DynamicResource ZText}" SelectionBrush="{DynamicResource ZAccent}"
+                                     VerticalContentAlignment="Center" PreviewKeyDown="OnStartKey" TextChanged="OnStartText"
+                                     GotKeyboardFocus="OnStartFocus" LostKeyboardFocus="OnStartFocus"
+                                     AutomationProperties.Name="Szukaj lub wpisz adres">
+                                <TextBox.Template>
+                                    <ControlTemplate TargetType="TextBox">
+                                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"
+                                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                                    </ControlTemplate>
+                                </TextBox.Template>
+                            </TextBox>
+                            <TextBlock x:Name="StartHint" Margin="72,0,22,0" FontSize="17" Opacity="0.42" IsHitTestVisible="False"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+
+                        <!-- how to open the result -->
+                        <StackPanel x:Name="StartModes" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                            <ToggleButton x:Name="StartPrivate" Style="{StaticResource PillToggle}" Tag="&#xE727;" Content="Prywatnie"
+                                          Click="OnStartModeToggle" ToolTip="Otwórz wynik w karcie prywatnej" />
+                            <ToggleButton x:Name="StartTor" Style="{StaticResource PillToggle}" Tag="&#xE774;" Content="Przez Tor" Margin="8,0,0,0"
+                                          Click="OnStartModeToggle" ToolTip="Otwórz przez Tor (potrzebny działający Tor)" />
+                        </StackPanel>
+
+                        <!-- like Waterfox: shortcuts to the sites you open most, then your bookmarks -->
+                        <StackPanel x:Name="TopSitesBox" Margin="0,30,0,0">
+                            <TextBlock Text="Skróty" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
+                            <ItemsControl x:Name="TopSites" HorizontalAlignment="Center" Focusable="False"
+                                          ItemTemplate="{StaticResource SiteTemplate}" ItemsPanel="{StaticResource Wrap}" />
+                        </StackPanel>
+                        <StackPanel x:Name="BookmarksBox" Margin="0,18,0,0">
+                            <TextBlock Text="Zakładki" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
+                            <ItemsControl x:Name="StartBookmarks" HorizontalAlignment="Center" Focusable="False"
+                                          ItemTemplate="{StaticResource SiteTemplate}" ItemsPanel="{StaticResource Wrap}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+                <GridSplitter x:Name="SplitterH" Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              ResizeDirection="Rows" Visibility="Collapsed" Cursor="SizeNS" Background="Transparent">
+                    <GridSplitter.Template>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Border Background="Transparent">
+                                <Border x:Name="Grip" Width="36" Height="4" CornerRadius="2"
+                                        Background="{DynamicResource ZText}" Opacity="0.18" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Grip" Property="Opacity" Value="0.45" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </GridSplitter.Template>
+                </GridSplitter>
+                <!-- a tab dragged over the page: drop it to open it next to the others -->
+                <Popup x:Name="DropPop" PlacementTarget="{Binding ElementName=Host}" Placement="Relative" AllowsTransparency="True"
+                       IsHitTestVisible="False" Focusable="False">
+                    <Border CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource ZAccent}" Background="{DynamicResource ZTint}" IsHitTestVisible="False">
+                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="10" Padding="14,9" Background="{DynamicResource ZSurface}">
+                            <TextBlock Text="Upuść, aby otworzyć obok (do 4 stron)" FontWeight="SemiBold" />
+                        </Border>
+                    </Border>
+                </Popup>
+                <GridSplitter x:Name="Splitter" Grid.Column="1" Grid.RowSpan="3" HorizontalAlignment="Stretch" Visibility="Collapsed"
+                              Cursor="SizeWE" Background="Transparent">
+                    <GridSplitter.Template>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Border Background="Transparent">
+                                <Border x:Name="Grip" Width="4" Height="36" CornerRadius="2"
+                                        Background="{DynamicResource ZText}" Opacity="0.18" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Grip" Property="Opacity" Value="0.45" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </GridSplitter.Template>
+                </GridSplitter>
+            </Grid>
+        </DockPanel>
+
+        <StackPanel x:Name="Caption" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0">
+            <Button Content="&#xE921;" Style="{StaticResource Cap}" Click="OnMinimize" ToolTip="Minimalizuj" AutomationProperties.Name="Minimalizuj" />
+            <Button x:Name="MaxBtn" Content="&#xE922;" Style="{StaticResource Cap}" Click="OnMaximize" ToolTip="Maksymalizuj" AutomationProperties.Name="Maksymalizuj" />
+            <Button Content="&#xE8BB;" Tag="close" Style="{StaticResource Cap}" Click="OnCloseWindow" ToolTip="Zamknij" AutomationProperties.Name="Zamknij" />
+        </StackPanel>
+
+        <!-- exaggerated feedback: a pill that pops in with an overshoot. A Popup, so it can float over the page. -->
+        <Popup x:Name="Toast" PlacementTarget="{Binding ElementName=Host}" Placement="Relative"
+               AllowsTransparency="True" StaysOpen="True" IsHitTestVisible="False">
+            <Border x:Name="ToastBody" Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
+                    CornerRadius="14" Padding="16,11" Margin="16" RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform />
+                        <TranslateTransform />
+                    </TransformGroup>
+                </Border.RenderTransform>
+                <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.3" /></Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ToastIcon" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="{DynamicResource ZAccent}"
+                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBlock x:Name="ToastText" Foreground="{DynamicResource ZText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</Window>

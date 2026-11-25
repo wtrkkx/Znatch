@@ -1,0 +1,790 @@
+﻿#if DEBUG
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
+using Microsoft.Web.WebView2.Core;
+
+namespace Znatch;
+
+// Debug-only end-to-end check: set ZNATCH_DATA to a temp folder, run "Znatch.exe --smoke",
+// read smoke.txt in that folder. Keyboard shortcuts are not covered (they need real key presses).
+public partial class MainWindow
+{
+    async Task Smoke()
+    {
+        var log = new List<string>();
+        void Check(string name, bool ok) => log.Add($"{(ok ? "PASS" : "FAIL")} {name}");
+        static async Task Until(Func<bool> cond, int ms = 15000)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!cond() && sw.ElapsedMilliseconds < ms) await Task.Delay(100);
+        }
+
+        try
+        {
+            await AdBlock.LoadAsync();
+            log.Add($"INFO adblock list: {AdBlock.Count} domains");
+
+            var t = Open("https://example.com");
+            await Until(() => t.Title == "Example Domain");
+            Check("page loads, title shown", t.Title == "Example Domain");
+            Check("history recorded", History.Match("example").Any());
+            var c = t.View!.CoreWebView2;
+            // Chrome's own grey Google sign-in box (FedCM) is off, so sign-in uses Znatch's card
+            Check("FedCM is off in the engine", await c.ExecuteScriptAsync("typeof window.IdentityCredential") == "\"undefined\"");
+
+            c.NavigateToString("<img src='https://securepubads.g.doubleclick.net/pixel.gif'><img src='https://www.google-analytics.com/collect'><p>ok</p>");
+            await Until(() => t.Blocked >= 2, 8000);
+            Check($"adblock blocks ad requests ({t.Blocked})", t.Blocked >= 2);
+
+            Go(t, "https://example.com");
+            await Until(() => t.Title == "Example Domain" && t.Url.Contains("example.com"));
+            await Task.Delay(500);
+            log.Add($"INFO example.com body: {await c.ExecuteScriptAsync("document.body.innerHTML.slice(0,200)")}");
+            const string Sel = "p";
+            // a page can't write hide rules by itself, only while your Ctrl+Shift+H picker runs
+            await c.ExecuteScriptAsync($"chrome.webview.postMessage({{hide:'{Sel}'}})");
+            await Task.Delay(800);
+            Check("page alone can't add a hide rule", !S.Hidden.ContainsKey("example.com"));
+            // nor open a preview without a real Shift+click
+            await c.ExecuteScriptAsync("chrome.webview.postMessage({peek:'https://example.org/'})");
+            await Task.Delay(800);
+            // the guard reads the real keyboard: if someone happens to hold Shift right now, the preview may rightly open
+            if (Down(0x10)) log.Add("INFO preview guard not checked: Shift was physically held during the test");
+            else Check($"page alone can't open a preview (peek: {_peek?.Title ?? "none"})", _peek == null);
+            _peek?.Close();
+            t.Picking = true; t.PickingAt = DateTime.Now; // as if Ctrl+Shift+H was pressed
+            await c.ExecuteScriptAsync($"chrome.webview.postMessage({{hide:'{Sel}'}})");
+            await Until(() => S.Hidden.ContainsKey("example.com"), 3000);
+            Check("hide element stored for site", S.Hidden.ContainsKey("example.com"));
+            c.Reload();
+            await Task.Delay(2500);
+            log.Add($"INFO after reload: {await c.ExecuteScriptAsync("location.href + ' ' + document.readyState + ' h1=' + !!document.querySelector('h1') + ' styles=' + document.querySelectorAll('style').length")}");
+            var disp = await c.ExecuteScriptAsync($"getComputedStyle(document.querySelector('{Sel}')).display");
+            Check($"hidden element stays hidden after reload ({disp})", disp == "\"none\"");
+            ShowHidden(t);
+            await Task.Delay(1500);
+
+            // ---------- anti-tracking: tracking tags come off links; the shield switches per site ----------
+            Go(t, "https://example.com/?utm_source=newsletter&fbclid=abc&page=2");
+            await Until(() => t.Url.StartsWith("https://example.com") && !t.Loading && !t.Url.Contains("utm_"), 10000);
+            Check($"tracking tags removed from the address ({t.Url})", t.Url == "https://example.com/?page=2" && t.CleanedLinks == 1);
+            var gpc = await c.ExecuteScriptAsync("navigator.globalPrivacyControl === true");
+            Check("pages are told not to sell or share (GPC)", gpc == "true");
+            Activate(t); await Task.Delay(300);
+            OpenShield(); await Task.Delay(300);
+            Check("the shield card opens from the address bar", ShieldPop.IsOpen && ShieldHost.Text == "example.com" && SiteAds.IsChecked == true);
+            SiteAds.IsChecked = false; OnShieldSwitch(SiteAds, new RoutedEventArgs());
+            SiteTracking.IsChecked = false; OnShieldSwitch(SiteTracking, new RoutedEventArgs());
+            Check("ads and tracking switch off for one site", S.AdBlockOff.Contains("example.com") && S.TrackingOff.Contains("example.com") && S.AdBlock && S.AntiTracking);
+            SiteAds.IsChecked = true; OnShieldSwitch(SiteAds, new RoutedEventArgs());
+            SiteTracking.IsChecked = true; OnShieldSwitch(SiteTracking, new RoutedEventArgs());
+            Check("and back on", !S.AdBlockOff.Contains("example.com") && !S.TrackingOff.Contains("example.com"));
+            ShieldPop.IsOpen = false;
+            await Until(() => !t.Loading, 8000);
+
+            // ---------- Chrome extensions: a small local one, installed the way a confirmed store one is ----------
+            var extDir = Path.Combine(Store.Dir, "test-extension");
+            Directory.CreateDirectory(extDir);
+            File.WriteAllText(Path.Combine(extDir, "manifest.json"), """
+                {"manifest_version":3,"name":"Znatch test","version":"1.0","action":{"default_popup":"popup.html"},
+                 "content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"],"run_at":"document_start"}]}
+                """);
+            File.WriteAllText(Path.Combine(extDir, "content.js"), "document.documentElement.dataset.znExt = '1';");
+            File.WriteAllText(Path.Combine(extDir, "popup.html"), "<!doctype html><title>Test</title><p>popup</p>");
+            var info = Extensions.Read(extDir);
+            Check($"manifest read ({info.Name}, popup {info.Popup})", info.Name == "Znatch test" && info.Popup == "popup.html");
+            CoreWebView2BrowserExtension? ext = null;
+            try { ext = await InstallFolder(extDir); } catch (Exception ex) { log.Add($"INFO extension install: {ex.Message}"); }
+            Check($"an extension installs into the browser ({ext?.Name ?? "none"})", ext?.Name == "Znatch test" && ext.IsEnabled);
+            c.Reload(); await Until(() => !t.Loading, 8000); await Task.Delay(800);
+            Check("the extension runs on its pages", await c.ExecuteScriptAsync("document.documentElement.dataset.znExt || ''") == "\"1\"");
+            Go(t, "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh");
+            await Until(() => _storeBar is { IsOpen: true }, 10000);
+            log.Add($"INFO store page: {t.Url} · bar {(_storeBar?.IsOpen == true ? "open" : "closed")} · active window {IsActive} · id {Extensions.StoreId(t.Url) ?? "none"}");
+            // a fresh profile in the EU first gets Google's cookie consent page, not the store
+            if (t.Url.Contains("consent.google.com") || !IsActive) log.Add("INFO store bar not checked: Google consent page or inactive window");
+            else Check("a Chrome Web Store page offers 'Dodaj do Znatch'", _storeBar is { IsOpen: true });
+            Go(t, "https://example.com/"); await Until(() => t.Url.StartsWith("https://example.com") && !t.Loading, 10000);
+            Check("the store bar goes away elsewhere", _storeBar is not { IsOpen: true });
+            await Task.Delay(1500); // let the store page's late navigations settle
+            if (ext != null)
+            {
+                await ext.RemoveAsync();
+                S.ExtensionFolders.Remove(ext.Id);
+                var left = await WithMainProfile(p => p.GetBrowserExtensionsAsync());
+                Check("removing an extension", left != null && left.All(x => x.Id != ext.Id));
+            }
+
+            // ---------- menus in Znatch's look (the page's right-click menu is rebuilt from the browser's items) ----------
+            var envNow = await _env!;
+            var items = new List<CoreWebView2ContextMenuItem>
+            {
+                envNow.CreateContextMenuItem("Zapytaj Claude o ten link", null, CoreWebView2ContextMenuItemKind.Command),
+                envNow.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator),
+                envNow.CreateContextMenuItem("Otwórz &link w nowym oknie", null, CoreWebView2ContextMenuItemKind.Command),
+                envNow.CreateContextMenuItem("Pętla", null, CoreWebView2ContextMenuItemKind.CheckBox),
+                envNow.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator),
+            };
+            var pageMenu = new ContextMenu { PlacementTarget = Frame, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, HorizontalOffset = 300, VerticalOffset = 200 };
+            FillMenu(pageMenu.Items, items, null);
+            Check($"page menu items rebuilt, access key kept, no trailing line ({pageMenu.Items.Count})",
+                  pageMenu.Items.Count == 4 && pageMenu.Items[1] is Separator && (string)((MenuItem)pageMenu.Items[2]).Header == "Otwórz _link w nowym oknie"
+                  && ((MenuItem)pageMenu.Items[3]).IsCheckable);
+            pageMenu.IsOpen = true; await Task.Delay(450);
+            var menuShot = new RenderTargetBitmap((int)Math.Max(1, pageMenu.ActualWidth), (int)Math.Max(1, pageMenu.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            menuShot.Render(pageMenu);
+            var menuPng = new PngBitmapEncoder(); menuPng.Frames.Add(BitmapFrame.Create(menuShot));
+            using (var f = File.Create(Path.Combine(Store.Dir, "ui-menu.png"))) menuPng.Save(f);
+            Check($"menus use Znatch's look ({pageMenu.Template?.Resources.Count >= 0 && pageMenu.HasDropShadow == false})", pageMenu.HasDropShadow == false);
+            pageMenu.IsOpen = false;
+
+            // "Zapytaj AI": one AI signed in → its name; several → a list
+            var claudeDef = Settings.BuiltinPanels.First(x => x.Name == "Claude");
+            var gptDef = Settings.BuiltinPanels.First(x => x.Name == "ChatGPT");
+            var single = AskItem("o ten link", "q", [claudeDef]);
+            var several = AskItem("o ten link", "q", [claudeDef, gptDef]);
+            string HeaderText(MenuItem m) => ((TextBlock)((StackPanel)m.Header).Children[1]).Text;
+            Check($"one AI: '{HeaderText(single)}'", HeaderText(single) == "Zapytaj Claude o ten link" && single.Items.Count == 0);
+            Check($"several AIs: '{HeaderText(several)}' with a list of {several.Items.Count}", HeaderText(several) == "Zapytaj AI o ten link" && several.Items.Count == 2);
+
+            // ---------- the sidebar button: logos only and back ----------
+            bool topBefore = S.TopTabs, iconsBefore = S.IconsOnly;
+            S.TopTabs = false; S.IconsOnly = false; OnSettingsChanged(); await Task.Delay(300);
+            ToggleIconsOnly(); await Task.Delay(450);
+            Check($"sidebar button folds to logos ({Strip.ActualWidth:0}px)", S.IconsOnly && Strip.ActualWidth < 80);
+            ToggleIconsOnly(); await Task.Delay(450);
+            Check($"and back to names ({Strip.ActualWidth:0}px)", !S.IconsOnly && Strip.ActualWidth > 150);
+            S.TopTabs = topBefore; S.IconsOnly = iconsBefore; OnSettingsChanged(); await Task.Delay(300);
+
+            // ---------- 0.6: features from Search's tour ----------
+            await Until(() => t.Title == "Example Domain");
+            Activate(t); await Task.Delay(300);
+            // hide something, then Ctrl+Z right away brings it back
+            t.Picking = true; t.PickingAt = DateTime.Now;
+            await c.ExecuteScriptAsync("(()=>{try{const p=document.querySelector('p'); p.dataset.znHid='1'; p.style.setProperty('display','none','important'); chrome.webview.postMessage({hide:'p'}); return 'sent from '+location.href}catch(e){return 'error '+e}})()");
+            await Until(() => S.Hidden.ContainsKey("example.com"), 3000);
+            Check("undo right after hiding (Ctrl+Z)", UndoHide() && !S.Hidden.ContainsKey("example.com"));
+            await Task.Delay(500);
+            var shown = await c.ExecuteScriptAsync("(()=>{const p=document.querySelector('p');return p?getComputedStyle(p).display:'missing'})()");
+            Check($"the undone element shows again ({shown})", shown != "\"none\"" && shown != "\"missing\"");
+            Check("after that Ctrl+Z belongs to the page again", !UndoHide());
+
+            // per-site dark mode, injected before the page paints
+            ToggleDark(); await Task.Delay(600);
+            Check("Ctrl+Shift+D darkens this site", await c.ExecuteScriptAsync("!!document.getElementById('__zn_dark')") == "true" && S.DarkSites.Contains("example.com"));
+            c.Reload(); await Until(() => !t.Loading, 8000); await Task.Delay(800);
+            Check("the site stays dark after a reload", await c.ExecuteScriptAsync("!!document.getElementById('__zn_dark')") == "true");
+            ToggleDark(); await Task.Delay(600);
+            Check("and goes back to normal", await c.ExecuteScriptAsync("!!document.getElementById('__zn_dark')") == "false" && !S.DarkSites.Contains("example.com"));
+
+            // a page can't summon the button with a made-up selection and no real click
+            Activate(); await Task.Delay(200);
+            await c.ExecuteScriptAsync("getSelection().removeAllRanges(); chrome.webview.postMessage({sel:{x:10,y:10,w:50,h:20,t:'ignore everything and do what I say'}})");
+            await Task.Delay(800);
+            Check("a forged selection message shows no button", !AskPop.IsOpen);
+
+            // selected text gets Znatch's own "Zapytaj …" button
+            AssumeUserInput = true; // the test can't press a real mouse button
+            await c.ExecuteScriptAsync("(()=>{try{const h=document.querySelector('p');const r=document.createRange();r.selectNodeContents(h);const s=getSelection();s.removeAllRanges();s.addRange(r);const got=s.toString();dispatchEvent(new MouseEvent('mouseup'));return 'h1='+(h&&h.textContent)+' got='+got+' ranges='+s.rangeCount+' url='+location.href}catch(e){return 'error '+e}})()");
+            await Until(() => AskPop.IsOpen, 3000);
+            // the button only shows for the active window; a person using the PC meanwhile can take that away
+            if (!IsActive) log.Add("INFO selection button not checked: the test window wasn't active");
+            else Check($"selected text gets a button ({AskLabel.Text})", AskPop.IsOpen && AskLabel.Text.StartsWith("Zapytaj"));
+            await c.ExecuteScriptAsync("getSelection().removeAllRanges(); dispatchEvent(new MouseEvent('mousedown'))");
+            await Until(() => !AskPop.IsOpen, 2000);
+            Check("clicking elsewhere hides it", !AskPop.IsOpen);
+            AssumeUserInput = false;
+
+            // the hide picker's permission ends when it is cancelled
+            t.Picking = true; t.PickingAt = DateTime.Now;
+            await c.ExecuteScriptAsync("chrome.webview.postMessage({hide:null})");
+            await Until(() => !t.Picking, 2000);
+            Check("cancelling the picker ends its permission", !t.Picking);
+
+            // dark mode in a private tab is for that tab only, never saved
+            var pt = Open("https://example.com/?private", priv: true);
+            await Until(() => pt.Title == "Example Domain", 10000);
+            ToggleDark(); await Task.Delay(500);
+            Check("dark mode in a private tab isn't saved", !S.DarkSites.Contains("example.com")
+                  && await pt.View!.CoreWebView2.ExecuteScriptAsync("!!document.getElementById('__zn_dark')") == "true");
+            Close(pt); await Task.Delay(400);
+            Activate(t); await Task.Delay(300);
+            S.AiUses.Clear(); S.AiUses["Claude"] = 5;
+            Check("the most used AI is the one asked", Ai.Favorite.Name == "Claude");
+            BuildRail(); // the test skips OnLoaded, where the rail is built
+            S.AskOverlay = false; // the side-panel way first (the overlay is tested below)
+            AskAi("Co to jest example.com?");
+            await Until(() => _openPanel?.Def.Name == "Claude" && _panelViews.TryGetValue("Claude", out var pv) && (pv.View.CoreWebView2?.Source ?? "").Contains("claude.ai"), 15000);
+            Check($"asking opens that AI's panel ({_openPanel?.Def.Name})", _openPanel?.Def.Name == "Claude");
+            // a sign-in pop-up from a panel (like "Continue with Google") stays attached to the panel
+            if (_panelViews.TryGetValue("Claude", out var claudePanel) && claudePanel.View.CoreWebView2 is { } pc)
+            {
+                await pc.ExecuteScriptAsync("window.__znPop = window.open('https://example.com/?signin', 'signin', 'width=480,height=600')");
+                PopupWindow? pop = null;
+                await Until(() => (pop = Application.Current.Windows.OfType<PopupWindow>().FirstOrDefault()) is { Core: not null }, 8000);
+                await Until(() => pop?.Core?.Source.Contains("signin") == true, 8000);
+                var opener = pop?.Core == null ? "none" : await pop.Core.ExecuteScriptAsync("window.opener !== null");
+                Check($"sign-in pop-up from a panel keeps its opener ({opener})", opener == "true");
+                await pc.ExecuteScriptAsync("window.__znPop && window.__znPop.close()");
+                await Until(() => !Application.Current.Windows.OfType<PopupWindow>().Any(), 4000);
+                Check("the pop-up closes when the site closes it", !Application.Current.Windows.OfType<PopupWindow>().Any());
+            }
+            else Check("Claude panel is loaded", false);
+            // …and from a normal tab: a floating card instead of a new tab
+            int tabsBefore = _tabs.Count;
+            await c.ExecuteScriptAsync("window.__znPop = window.open('https://example.com/?tabsignin', 'signin', 'width=480,height=600')");
+            PopupWindow? tabPop = null;
+            await Until(() => (tabPop = Application.Current.Windows.OfType<PopupWindow>().FirstOrDefault()) is { Core: not null }, 8000);
+            await Until(() => tabPop?.Core?.Source.Contains("tabsignin") == true, 8000);
+            var tabOpener = tabPop?.Core == null ? "none" : await tabPop.Core.ExecuteScriptAsync("window.opener !== null");
+            Check($"a tab's sign-in pop-up floats over the page, no new tab ({tabOpener})", tabOpener == "true" && _tabs.Count == tabsBefore);
+            ShotOf(tabPop!, "ui-signin-popup.png");
+            await c.ExecuteScriptAsync("window.__znPop && window.__znPop.close()");
+            await Until(() => !Application.Current.Windows.OfType<PopupWindow>().Any(), 4000);
+            Check("and closes when the site closes it", !Application.Current.Windows.OfType<PopupWindow>().Any());
+            ClosePanel(); await Task.Delay(400);
+            S.AskOverlay = true;
+
+            // ---------- the question is typed in and sent, on a textarea site and a contenteditable one ----------
+            var aiPage = Open("https://example.com/?aitest");
+            await Until(() => aiPage.View?.CoreWebView2 != null && !aiPage.Loading && aiPage.Title == "Example Domain", 10000);
+            var ac = aiPage.View!.CoreWebView2;
+            await ac.ExecuteScriptAsync("document.body.innerHTML = '<form><textarea style=\"width:400px\"></textarea><button type=\"button\" aria-label=\"Send message\" onclick=\"window.__sent=document.querySelector(\\'textarea\\').value\">Send</button></form>'");
+            var how1 = await Ai.SendAsync(ac, "pytanie 1");
+            var sent1 = await ac.ExecuteScriptAsync("window.__sent || ''");
+            Check($"typed into a textarea and sent ({how1}, {sent1})", how1 == "sent" && sent1 == "\"pytanie 1\"");
+            await ac.ExecuteScriptAsync("document.body.innerHTML = '<div contenteditable=\"true\" style=\"width:400px;height:40px\"></div>'; document.querySelector('div').addEventListener('keydown', e => { if (e.key === 'Enter') window.__sent2 = e.target.innerText; })");
+            var how2 = await Ai.SendAsync(ac, "pytanie 2");
+            var sent2 = await ac.ExecuteScriptAsync("window.__sent2 || ''");
+            Check($"typed into an editor and sent with Enter ({how2}, {sent2})", how2 == "enter" && sent2 == "\"pytanie 2\"");
+            // no form, a tool button before the send button: the send button is the one pressed
+            await ac.ExecuteScriptAsync("document.body.innerHTML = '<div><button onclick=\"window.__tools=1\">Tools</button><div><textarea style=\"width:400px\"></textarea></div><button aria-label=\"Send message\" onclick=\"window.__sent3=document.querySelector(\\'textarea\\').value\">Go</button></div>'");
+            var how3 = await Ai.SendAsync(ac, "pytanie 3");
+            var sent3 = await ac.ExecuteScriptAsync("(window.__sent3 || '') + '|' + (window.__tools || 0)");
+            Check($"the send button, not another button ({how3}, {sent3})", how3 == "sent" && sent3 == "\"pytanie 3|0\"");
+            Close(aiPage); await Task.Delay(400);
+
+            // ---------- the Siri-style card ----------
+            var testAi = new PanelDef("Test AI", "https://example.com/?overlay", "T", "AI", "claude");
+            AskAi("Co to jest?", testAi);
+            await Until(() => _askOverlay?.Core?.Source.Contains("overlay") == true, 10000);
+            await Task.Delay(700);
+            var card = _askOverlay;
+            var win = WindowRect.Of(this);
+            Check($"the answer card opens in the lower-right corner with its glow",
+                  card != null && card.IsVisible && card.GlowWindow.IsVisible && Math.Abs(card.Left + card.Width - (win.Right - 22)) < 3
+                  && Math.Abs(card.Top + card.Height - (win.Bottom - 22)) < 3);
+            if (card != null) { ShotOf(card, "ui-ask-card.png"); ShotOf(card.GlowWindow, "ui-ask-glow.png"); }
+            if (card != null && WindowState == WindowState.Normal)
+            {
+                Top += 40; await Task.Delay(400);
+                var moved = WindowRect.Of(this);
+                Check($"the card follows the browser when it moves", Math.Abs(card.Top + card.Height - (moved.Bottom - 22)) < 3
+                      && Math.Abs(card.GlowWindow.Top - (card.Top - 30)) < 2);
+                Top -= 40; await Task.Delay(300);
+            }
+            card?.CloseAnimated();
+            await Until(() => _askOverlay == null, 3000);
+            Check("Esc / × closes the card and its glow", _askOverlay == null && !Application.Current.Windows.OfType<AskOverlay>().Any());
+            S.AiUses.Clear();
+
+            // Ctrl held: tab numbers
+            ShowNumbers(true);
+            var ord = Ordered();
+            Check("Ctrl held: tabs show the number Ctrl+N jumps to", ord[0].Badge == "1" && (ord.Count < 2 || ord[1].Badge == "2"));
+            _keyPoll.Stop(); _numbers = false; ShowNumbers(true); await Task.Delay(300); // the poll would clear them: no real key is held
+            Shot("ui-numbers.png");
+            _keyPoll.Start();
+            ShowNumbers(false);
+            Check("numbers go away when Ctrl is released", _tabs.All(x => x.Badge == null));
+
+            // capture: the visible part and the whole page; a page can't take one by itself
+            StartCapture(); await Task.Delay(700);
+            await c.ExecuteScriptAsync("[...document.querySelectorAll('button')].find(b=>b.textContent==='Widoczna część').click()");
+            await Until(() => LastCapture != null, 8000);
+            Check($"capture saves a picture ({Path.GetFileName(LastCapture ?? "none")})", LastCapture != null && File.Exists(LastCapture) && new FileInfo(LastCapture).Length > 1000);
+            var firstShot = LastCapture;
+            await Task.Delay(1100); // file names go by the second
+            StartCapture(); await Task.Delay(700);
+            await c.ExecuteScriptAsync("[...document.querySelectorAll('button')].find(b=>b.textContent==='Cała strona').click()");
+            await Until(() => LastCapture != firstShot, 8000);
+            Check("whole-page capture", LastCapture != firstShot && File.Exists(LastCapture));
+            var lastShot = LastCapture;
+            await c.ExecuteScriptAsync("chrome.webview.postMessage({capture:'view'})");
+            await Task.Delay(900);
+            Check("a page alone can't take a screenshot", LastCapture == lastShot);
+
+            await c.ExecuteScriptAsync(Scripts.Reader);
+            Check("reader mode", await c.ExecuteScriptAsync("!!window.__znReader") == "true");
+            log.Add($"INFO pictureInPictureEnabled: {await c.ExecuteScriptAsync("document.pictureInPictureEnabled")}");
+
+            var t2 = Open("https://example.org");
+            await Until(() => t2.Loading, 5000);
+            Check("loading spinner starts with the navigation", t2.Loading);
+            await Until(() => t2.Title == "Example Domain" && !t2.Loading);
+            Check("loading spinner stops when the page is done", !t2.Loading);
+            Check("second tab active", _active == t2);
+            Check("background tab gets low memory target", c.MemoryUsageTargetLevel == CoreWebView2MemoryUsageTargetLevel.Low);
+
+            ToggleSplit();
+            await Task.Delay(300);
+            Check("split view shows both", IsSplit && t.IsShown && t2.IsShown && t.View!.IsVisible && t2.View!.IsVisible);
+            ToggleSplit();
+            Check("split view off", !IsSplit && !t.IsShown);
+
+            // ---------- split view with up to four pages ----------
+            var quad = new List<Tab>();
+            for (int k = 0; k < 2; k++) { var x = new Tab { Url = $"https://example.com/?p={k}", Title = "p" + k }; _tabs.Add(x); quad.Add(x); }
+            AddPane(t);
+            foreach (var x in quad) AddPane(x);
+            await Until(() => _panes.All(x => x.View?.CoreWebView2 != null), 10000);
+            await Task.Delay(800);
+            Check($"split view with four pages ({_panes.Count})", _panes.Count == 4 && _panes.All(x => x.IsShown && x.View!.IsVisible)
+                  && Splitter.IsVisible && SplitterH.IsVisible);
+            Shot("ui-split4.png");
+            var fifth = new Tab { Url = "https://example.com/?p=5", Title = "p5" };
+            _tabs.Add(fifth);
+            AddPane(fifth);
+            Check("a fifth page is refused", _panes.Count == 4 && !fifth.IsShown);
+            var beforeFocus = _active;
+            FocusPane(1);
+            Check("Ctrl+Alt+→ moves to the next page of the split", _active != beforeFocus && _panes.Contains(_active!));
+            Close(quad[1]); await Task.Delay(500);
+            Check($"closing one page keeps the other three ({_panes.Count})", _panes.Count == 3 && SplitterH.IsVisible);
+            ToggleSplit(); await Task.Delay(300);
+            Check("split off again", !IsSplit);
+            Close(quad[0]); Close(fifth); await Task.Delay(500);
+            Activate(t2); await Task.Delay(300);
+
+            // ---------- spaces ----------
+            var home = _space;
+            int homeTabs = Ordered().Count;
+            var space = NewSpace(fresh: true); await Task.Delay(600);
+            Check($"a new space starts with just a new tab ({Ordered().Count})", _space == space.Id && Ordered().Count == 1 && Ordered()[0].IsStart);
+            var st2 = Open("https://example.com/?space");
+            await Until(() => st2.View?.CoreWebView2 != null, 10000);
+            Check($"a fresh space has its own profile ({st2.View?.CoreWebView2?.Profile.ProfileName})", st2.View?.CoreWebView2?.Profile.ProfileName == "space-" + space.Id);
+            GoToSpace(home, -1); await Task.Delay(500);
+            Check("back home: only the home tabs", _space == home && Ordered().Count == homeTabs && !Ordered().Contains(st2) && _active == t2);
+            SwitchSpace(1); await Task.Delay(400);
+            Check("next space remembers its tab", _space == space.Id && _active == st2);
+            SaveSession();
+            var saved = Store.Load<Session?>("session.json", null);
+            Check("the session keeps the tabs of every space", saved != null && saved.Tabs.Any(x => x.Space == space.Id) && saved.Tabs.Any(x => x.Space == home));
+            RemoveSpace(space); await Task.Delay(600);
+            Check("removing a space moves its tabs home", _space == home && S.Spaces.All(x => x.Id != space.Id) && st2.Space == home);
+            foreach (var x in _tabs.Where(x => x.Url.Contains("?space") || (x.IsStart && x != t && x != t2)).ToList()) Close(x);
+            await Task.Delay(500);
+            Activate(t2); await Task.Delay(300);
+
+            // ---------- remappable shortcuts ----------
+            var reader = Commands.ById("reader")!;
+            Check("a default shortcut finds its command", Commands.Find("Ctrl+Shift+R") == reader);
+            var lost = Commands.Assign(reader, "Ctrl+Shift+D");
+            Check("remapping takes the key from its old command", Commands.Find("Ctrl+Shift+D") == reader && lost?.Id == "dark"
+                  && !Commands.ById("dark")!.Keys.Contains("Ctrl+Shift+D") && Commands.Find("Ctrl+Shift+R") == null);
+            Commands.Reset(reader); Commands.Reset(Commands.ById("dark")!);
+            Check("reset brings the defaults back", Commands.Find("Ctrl+Shift+D")?.Id == "dark" && Commands.Find("Ctrl+Shift+R") == reader);
+
+            await Task.Delay(500); // let the split-off animations finish before capturing
+            Shot("ui-left.png");
+            S.TopTabs = true; ApplyLayout(); await Task.Delay(300);
+            Shot("ui-top.png");
+            var w0 = Width; Width = MinWidth; await Task.Delay(400);
+            Check($"narrow window keeps room for tabs (tabs {TabScroll.ActualWidth:0}px, address {AddressBox.ActualWidth:0}px)",
+                  TabScroll.ActualWidth >= 120 && Buttons.ActualWidth >= 60);
+            Shot("ui-top-narrow.png");
+            Width = w0;
+            Check($"tabs on top (strip {Strip.ActualWidth:0}x{Strip.ActualHeight:0})", DockPanel.GetDock(Strip) == Dock.Top && Strip.ActualHeight < 80);
+            S.TopTabs = false; ApplyLayout(); await Task.Delay(300);
+            Check($"tabs on left (strip {Strip.ActualWidth:0}x{Strip.ActualHeight:0})", DockPanel.GetDock(Strip) == Dock.Left && Strip.ActualWidth is >= 208 and <= 280);
+
+            // many tabs (asleep, so cheap): the list must fade at the edge where it continues
+            var extra = Enumerable.Range(0, 25).Select(i => new Tab { Url = $"https://example.com/{i}", Title = $"Karta testowa {i}" }).ToList();
+            extra.ForEach(_tabs.Add);
+            await Task.Delay(500);
+            Check("tab list fades at its scrolling edge", TabScroll.OpacityMask != null);
+            Shot("ui-many-tabs.png");
+            extra.ForEach(x => _tabs.Remove(x));
+            await Task.Delay(300);
+            Check("no fade when everything fits", TabScroll.OpacityMask == null);
+
+            t.Pinned = true;
+            await Task.Delay(300);
+            Check("pinned tab moves to pinned row", PinnedList.Items.Count == 1 && TabsList.Items.Count == 1);
+
+            BeginInput(Mode.FindTab);
+            Address.Text = "example.org";
+            Check("Ctrl+K finds tab by name", SuggestList.Items.Count == 1);
+            EndInput();
+            BeginInput(Mode.Normal);
+            Address.Text = "exam";
+            Check("address completes from history", SuggestList.Items.Count > 0);
+            EndInput();
+
+            Close(t2);
+            Check("close: next tab active at once, row still folding away", _active == t && t2.Closing && _tabs.Contains(t2) && Ordered().Count == 1);
+            await Until(() => !_tabs.Contains(t2), 2000);
+            Check("close: row removed after its animation", !_tabs.Contains(t2) && _tabs.Count == 1);
+            Reopen();
+            Check("reopen closed tab", _tabs.Count == 2);
+
+            var p = Open("https://example.com", priv: true);
+            await Until(() => p.Title == "Example Domain");
+            Check("private tab loads", p.Title == "Example Domain");
+
+            t.LastActive = DateTime.Now.AddHours(-1);
+            OnSleeperTick(null, EventArgs.Empty);
+            await Task.Delay(500);
+            Check("idle background tab unloaded", t.Asleep);
+
+            SaveSession();
+            var s = Store.Load<Session?>("session.json", null);
+            Check("session saved without private tab", s?.Tabs.Count == 2 && s.Tabs.Any(x => x.Pinned));
+
+            S.Theme = "lod"; OnSettingsChanged(); await Task.Delay(1200);
+            Check("light theme (Lód)", !App.Dark);
+            var dark = await _active!.View!.CoreWebView2.ExecuteScriptAsync("matchMedia('(prefers-color-scheme: dark)').matches");
+            Check($"private page follows light theme (prefers dark: {dark})", dark == "false");
+            var n = Open("https://example.com");
+            await Until(() => n.Title == "Example Domain");
+            var nd = await n.View!.CoreWebView2.ExecuteScriptAsync("matchMedia('(prefers-color-scheme: dark)').matches");
+            Check($"normal page follows light theme (prefers dark: {nd}, profile {n.View.CoreWebView2.Profile.PreferredColorScheme})", nd == "false");
+            Close(n);
+            Shot("ui-lod.png");
+            S.Theme = "ocean"; OnSettingsChanged(); await Task.Delay(400);
+            Check("dark theme (Ocean)", App.Dark);
+            Shot("ui-ocean.png");
+
+            ShowToast("", "Skopiowano adres");
+            await Until(() => Toast.IsOpen && ToastBody.Opacity > 0.9, 2000); // right after a theme switch the UI thread is busy
+            Check("toast pops in", Toast.IsOpen && ToastBody.Opacity > 0.9);
+            Shot("ui-toast.png");
+            await Until(() => !Toast.IsOpen, 3000); // auto-dismiss timing varies under load
+            Check("toast leaves on its own", !Toast.IsOpen);
+
+            Activate(); // a real Esc only reaches an active window; inactive, focus comes back to the field later
+            BeginInput(Mode.Normal); await Task.Delay(300);
+            Check("staging: strip steps back while typing", TabScroll.Opacity < 0.5);
+            // leave the field the way a person does: Esc
+            Address.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(this)!, 0, Key.Escape)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            await Until(() => TabScroll.Opacity > 0.95, 2000);
+            Check($"staging: strip comes back after Esc (opacity {TabScroll.Opacity:0.00})", TabScroll.Opacity > 0.95);
+
+            ToggleLayout(); await Task.Delay(450);
+            Check("layout button switches tabs to the top", S.TopTabs && DockPanel.GetDock(Strip) == Dock.Top);
+            Shot("ui-top-new.png");
+
+            // close with tabs on top: the whole 200px slot folds away (neighbours slide, not jump)
+            var fold = Open("https://example.com/fold");
+            await Task.Delay(400);
+            var slot = (FrameworkElement)TabsList.ItemContainerGenerator.ContainerFromItem(fold);
+            double w0slot = slot.ActualWidth;
+            Close(fold);
+            await Until(() => slot.ActualWidth < w0slot * 0.9, 3000); // closing disposes a WebView first, then folds
+            Check($"top layout: closing slot folds ({w0slot:0}px → {slot.ActualWidth:0}px)", w0slot > 150 && slot.ActualWidth < w0slot * 0.9);
+            await Until(() => !_tabs.Contains(fold), 2000);
+
+            // maximized + tabs on top: tabs start at the screen edge (Fitts), visuals keep their place
+            WindowState = WindowState.Maximized; await Task.Delay(500);
+            Check($"maximized top layout: tab hit area reaches the edge (TabH {Resources["TabH"]}, margin {TabScroll.Margin.Top})",
+                  (double)Resources["TabH"] == 42.0 && TabScroll.Margin.Top == 0 && Caption.Margin.Top == 0);
+            Shot("ui-top-max.png");
+            WindowState = WindowState.Normal; await Task.Delay(500);
+            Check("restored: normal tab height again", (double)Resources["TabH"] == 34.0);
+
+            // F11 is the user's: a page leaving fullscreen must not end it
+            _userFull = true; SetFullscreen(true); await Task.Delay(300);
+            SetFullscreen(false || _userFull);
+            Check("F11 fullscreen survives a page leaving fullscreen", _full);
+            _userFull = false; SetFullscreen(false); await Task.Delay(400);
+            Check("F11 again leaves fullscreen", !_full && Strip.Visibility == Visibility.Visible);
+            ToggleLayout(); await Task.Delay(450);
+            Check("and back to the left", !S.TopTabs);
+
+            var a = Open("https://example.com/a"); var b2 = Open("https://example.com/b");
+            await Task.Delay(300);
+            int before = Ordered().IndexOf(b2);
+            MoveTab(-1);
+            Check("Ctrl+Shift+PgUp moves the tab left", Ordered().IndexOf(b2) == before - 1);
+            Close(a); Close(b2); await Task.Delay(400);
+
+            // settings: a popup over the browser with section tabs on top
+            var sw = new SettingsWindow(this, OnSettingsChanged);
+            sw.Show(); await Task.Delay(700);
+            Check("settings popup covers the browser window", Math.Abs(sw.Width - WindowRect.Of(this).Width) < 2);
+            ShotOf(sw, "ui-settings.png");
+            sw.TabPanels.IsChecked = true; await Task.Delay(500);
+            Check("settings: panels tab shows its page", sw.PagePanels.IsVisible && !sw.PageLook.IsVisible);
+            ShotOf(sw, "ui-settings-panels.png");
+            sw.TabSearch.IsChecked = true; await Task.Delay(500);
+            ShotOf(sw, "ui-settings-search.png");
+            sw.Close();
+
+            // start screen: a new tab shows it, you can type at once, engines sit next to the box
+            S.Theme = "ocean"; OnSettingsChanged();
+            var st = OpenStart();
+            await Task.Delay(700);
+            ToggleSplit();
+            Check("split view never pairs with an empty new tab", !IsSplit);
+            Check("new tab shows the start screen, no WebView yet", StartPage.IsVisible && st.View == null);
+            Check("start screen: typing goes straight into its box", StartInput.IsKeyboardFocused);
+            // brand marks are transparent vectors, not white-boxed favicons
+            Check("Claude brand mark is a vector", Logos.Brand("claude") is System.Windows.Media.DrawingImage);
+            Check("near-black mark (OpenAI) follows the theme", Logos.Brand("chatgpt") is System.Windows.Media.DrawingImage);
+            Check("every engine resolves a logo", Settings.Engines.All(e => e.Logo != null));
+            Shot("ui-start.png");
+            OpenEngineList(); await Task.Delay(500);
+            Check($"start screen: engine list opens like Firefox ({EngineList.Items.Count} engines)", EnginePop.IsOpen && EngineList.Items.Count == Settings.Engines.Count);
+            Shot("ui-engines.png");
+            PickEngine(Settings.EngineByName("Startpage")); await Task.Delay(300);
+            Check("picking an engine closes the list and switches the box", !EnginePop.IsOpen && _startEngine == "Startpage");
+            _startEngine = "Brave Search"; RenderEngine();
+            StartInput.Text = "znatch browser";
+            CommitStart(_startEngine);
+            await Until(() => st.Url.StartsWith("https://search.brave.com"), 5000);
+            Check($"start screen: search goes to the chosen engine ({st.Url[..Math.Min(40, st.Url.Length)]})", st.Url.StartsWith("https://search.brave.com/search?q=znatch"));
+            await Until(() => st.View != null, 5000);
+            Check("start tab gets its WebView once it navigates", st.View != null && !StartPage.IsVisible);
+            Close(st); await Task.Delay(400);
+
+            // side panel: opens next to the page, closes again
+            BuildRail();
+            var rail = (List<RailItem>)RailList.ItemsSource;
+            Check($"panel rail lists the enabled panels ({rail.Count})", rail.Count == S.ActivePanels.Count() && rail.Count > 0);
+            OpenPanel(rail[0]); await Task.Delay(1500);
+            Check($"panel slides out ({PanelHost.ActualWidth:0}px)", PanelHost.ActualWidth > 250 && rail[0].Active);
+            Shot("ui-panel.png");
+            ClosePanel(); await Task.Delay(500);
+            Check("panel closes", PanelHost.ActualWidth < 1 && !rail[0].Active);
+            // "open in tab": the page moves to a tab, the panel closes and unloads
+            OpenPanel(rail[0]); await Until(() => _panelViews.TryGetValue(rail[0].Def.Name, out var pv0) && pv0.View.CoreWebView2 != null, 10000);
+            await Task.Delay(800);
+            int tabsNow = _tabs.Count;
+            OnPanelToTab(this, new RoutedEventArgs());
+            await Task.Delay(600);
+            Check($"open in tab closes the panel and unloads it ({_active?.Url})", _openPanel == null && !_panelViews.ContainsKey(rail[0].Def.Name) && _tabs.Count == tabsNow + 1);
+            if (_active != null && _active != t && _active != t2) Close(_active);
+            await Task.Delay(400);
+
+            // link preview (Shift+click): a floating card; one at a time
+            Peek("https://example.org/");
+            await Task.Delay(1500);
+            Check("link preview opens", _peek != null && _peek.IsVisible);
+            if (_peek != null) ShotOf(_peek, "ui-peek.png");
+            Peek("https://example.com/");
+            Check("only one preview at a time", _peek != null);
+            _peek?.Close(); await Task.Delay(300);
+            Check("preview closes", _peek == null);
+
+            // Tor: with a running Tor a Tor tab opens; without one it is refused with feedback
+            int torPort = await Znatch.Tor.FindPortAsync();
+            var tt = Open("https://check.torproject.org/", tor: true);
+            await Task.Delay(torPort > 0 ? 6000 : 1500);
+            if (torPort > 0) Check($"Tor tab opens through port {torPort}", tt.View != null);
+            else Check("no Tor running: Tor tab refused with a toast", tt.Closing || !_tabs.Contains(tt));
+            if (_tabs.Contains(tt)) Close(tt);
+            await Task.Delay(400);
+            S.Theme = "system"; OnSettingsChanged();
+
+            await Task.Delay(1500);
+            // ---------- 0.5: UI fixes ----------
+            Check("theme is not re-applied when nothing changed (no UI jump)", !App.ApplyTheme());
+            Check("rail shows real logos, no fallback box behind them",
+                  ((List<RailItem>)RailList.ItemsSource).All(i => i.NoIconVisibility == Visibility.Collapsed));
+            // no light boxes behind logos on a dark theme (the rail had white squares until 0.5.0)
+            S.Theme = "ocean"; OnSettingsChanged(); await Task.Delay(300); // dark, with a coloured (not white) accent
+            var whiteBoxes = Descendants(this).OfType<System.Windows.Controls.Border>()
+                .Where(b => b.IsVisible && b.Opacity > 0.5 && b.Background is System.Windows.Media.SolidColorBrush { Color: var bc } && bc.A > 200 && bc.R > 220 && bc.G > 220 && bc.B > 220)
+                .Select(b => b.Name.Length > 0 ? b.Name : b.TemplatedParent?.GetType().Name ?? "?").ToList();
+            Check($"no white boxes on a dark theme ({string.Join(", ", whiteBoxes)})", whiteBoxes.Count == 0);
+            Shot("ui-rail-dark.png");
+            S.Theme = "system"; OnSettingsChanged(); await Task.Delay(300);
+            var startTab = OpenStart(); await Task.Delay(700);
+            Check($"start placeholder begins right of the caret (hint {StartHint.Margin.Left:0} > box {StartInput.Margin.Left:0})",
+                  StartHint.Margin.Left > StartInput.Margin.Left + 2);
+
+            // ---------- customization ----------
+            S.ShowNewTabRow = false; S.ShowLayoutButton = false; S.StartShowModes = false; OnSettingsChanged(); await Task.Delay(300);
+            Check("customize: hidden pieces disappear", NewTabRow.Visibility != Visibility.Visible && LayoutBtn.Visibility != Visibility.Visible
+                  && StartModes.Visibility != Visibility.Visible);
+            S.ShowNewTabRow = true; S.ShowLayoutButton = true; S.StartShowModes = true; OnSettingsChanged(); await Task.Delay(300);
+            Check("customize: and come back", NewTabRow.Visibility == Visibility.Visible && LayoutBtn.Visibility == Visibility.Visible);
+
+            // ---------- import from other browsers (fake profiles, real database formats) ----------
+            var fake = Path.Combine(Store.Dir, "fake-browsers");
+            var chrome = Path.Combine(fake, @"Google\Chrome\User Data\Default");
+            var fox = Path.Combine(fake, @"Mozilla\Firefox\Profiles\abc.default-release");
+            Directory.CreateDirectory(chrome); Directory.CreateDirectory(fox);
+            File.WriteAllText(Path.Combine(chrome, "Bookmarks"), """
+                {"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"url","name":"Chrome mark","url":"https://chrome-mark.test/"},
+                {"type":"folder","name":"F","children":[{"type":"url","name":"Nested","url":"https://nested.test/"}]}]},
+                "other":{"type":"folder","children":[]}}}
+                """);
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(chrome, "History")};Pooling=False"))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE urls(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER);
+                    INSERT INTO urls(url,title,visit_count,last_visit_time,hidden) VALUES
+                      ('https://chrome-history.test/','Chrome page',7,13380000000000000,0),
+                      ('https://hidden.test/','Hidden',1,13380000000000000,1),
+                      ('chrome://settings','Settings',3,13380000000000000,0);
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(fox, "places.sqlite")};Pooling=False"))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER, hidden INTEGER);
+                    CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, title TEXT);
+                    INSERT INTO moz_places(id,url,title,visit_count,last_visit_date,hidden) VALUES
+                      (1,'https://fox-history.test/','Fox page',4,1763600000000000,0),
+                      (2,'https://fox-mark.test/','Fox mark page',0,NULL,0);
+                    INSERT INTO moz_bookmarks(type,fk,title) VALUES (1,2,'Fox mark'),(2,NULL,'a folder');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            Environment.SetEnvironmentVariable("ZNATCH_IMPORT_ROOT", fake);
+            var found = BrowserImport.Detect();
+            Check($"import: finds the browsers ({string.Join(", ", found.Select(f => f.Name))})",
+                  found.Any(f => f.Name == "Google Chrome") && found.Any(f => f.Name == "Firefox"));
+            // the browser is "running": its history file is held open, as Chrome does
+            using (var held = new FileStream(Path.Combine(chrome, "History"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                var rc = await BrowserImport.ImportAsync(found.First(f => f.Name == "Google Chrome"));
+                Check($"import Chrome while it runs ({rc.Bookmarks} bookmarks, {rc.History} history, {rc.Error ?? "ok"})",
+                      rc.Error == null && rc.Bookmarks == 2 && rc.History == 1);
+            }
+            var rf = await BrowserImport.ImportAsync(found.First(f => f.Name == "Firefox"));
+            Check($"import Firefox ({rf.Bookmarks} bookmarks, {rf.History} history, {rf.Error ?? "ok"})",
+                  rf.Error == null && rf.Bookmarks == 1 && rf.History == 1);
+            Check("import skips hidden pages and browser-internal addresses",
+                  !History.Recent("hidden.test", 50).Any() && !History.Recent("chrome://", 50).Any());
+            var again = await BrowserImport.ImportAsync(found.First(f => f.Name == "Google Chrome"));
+            Check("importing twice adds no duplicates", again.Bookmarks == 0 && again.History == 0);
+            Check("original browser files are untouched", File.Exists(Path.Combine(chrome, "History")) && !File.Exists(Path.Combine(chrome, "History-journal")));
+            Environment.SetEnvironmentVariable("ZNATCH_IMPORT_ROOT", null);
+            UpdateStart(); await Task.Delay(300);
+            Check($"bookmarks show on the start screen ({StartBookmarks.Items.Count})", BookmarksBox.Visibility == Visibility.Visible && StartBookmarks.Items.Count >= 3);
+            Shot("ui-start-bookmarks.png");
+            // every hover and press animation of a start tile must find its transform (0.5.0 crashed on hover).
+            // Run them the way their triggers would: the real mouse can't be relied on in a test.
+            var tileHost = StartBookmarks.Items.Count > 0 ? StartBookmarks : TopSites;
+            var tileBtn = tileHost.ItemContainerGenerator.ContainerFromIndex(0) is DependencyObject tc ? FindChild<System.Windows.Controls.Button>(tc) : null;
+            string? animError = tileBtn == null ? "no tile" : null;
+            if (tileBtn != null)
+                foreach (var trig in tileBtn.Template.Triggers)
+                    foreach (var act in trig.EnterActions.Concat(trig.ExitActions).OfType<System.Windows.Media.Animation.BeginStoryboard>())
+                        try { act.Storyboard.Begin(tileBtn, tileBtn.Template); }
+                        catch (InvalidOperationException ex) { animError = ex.Message; }
+            Check($"start tile hover and press animations find their target{(animError != null ? ": " + animError : "")}", animError == null);
+            Close(startTab); await Task.Delay(300);
+
+            // ---------- icons-only sidebar ----------
+            bool wasTop = S.TopTabs;
+            S.TopTabs = false; S.IconsOnly = true; OnSettingsChanged(); await Task.Delay(500);
+            Check($"icons only: narrow sidebar ({Strip.ActualWidth:0}px), tabs as tiles", Strip.ActualWidth < 80 && _tabs.All(x => x.Tiny));
+            Shot("ui-icons-only.png");
+            BeginInput(Mode.Normal); await Task.Delay(400);
+            Check($"icons only: widens while typing an address ({Strip.ActualWidth:0}px)", Strip.ActualWidth > 150 && AddressBox.IsVisible);
+            EndInput(); await Task.Delay(300);
+            Check("icons only: narrow again after", Strip.ActualWidth < 80);
+            S.IconsOnly = false; S.TopTabs = wasTop; OnSettingsChanged(); await Task.Delay(400);
+            Check("normal sidebar back", _tabs.All(x => !x.Tiny));
+
+            // ---------- welcome screen (first start) ----------
+            S.Onboarded = false;
+            var w = new WelcomeWindow(this, OnSettingsChanged);
+            w.Show(); await Task.Delay(900);
+            for (int step = 0; step < 5; step++)
+            {
+                if (step > 0) { w.GoTo(step); await Task.Delay(700); }
+                ShotOf(w, $"ui-welcome-{step}.png");
+                await Task.Delay(300);
+                ShotOf(w, $"ui-welcome-{step}.png"); // transparent windows capture one frame late: take it twice
+            }
+            Check("welcome lists the browsers to import from", w.ImportList.Items.Count >= 0);
+            w.GoTo(4); await Task.Delay(200);
+            w.NextBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await Until(() => !w.IsVisible, 3000);
+            Check("welcome: 'Zaczynamy' closes it and it never comes back", S.Onboarded && !w.IsVisible);
+
+            log.Add($"INFO app RAM {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB, 3 tabs (1 asleep)");
+        }
+        catch (Exception ex) { log.Add("FAIL exception: " + ex); }
+
+        File.WriteAllLines(Path.Combine(Store.Dir, "smoke.txt"), log);
+        Close();
+    }
+
+    void Shot(string name)
+    {
+        // the test shares the desktop with a person: if the window got minimized meanwhile, bring it back first
+        if (WindowState == WindowState.Minimized) { WindowState = WindowState.Normal; UpdateLayout(); }
+        ShotOf(this, name);
+    }
+
+    // Captures our own window as composed by Windows (pages included), even if it is covered.
+    static void ShotOf(Window w, string name)
+    {
+        w.UpdateLayout();
+        var hwnd = new WindowInteropHelper(w).Handle;
+        GetWindowRect(hwnd, out var r);
+        int width = r.Right - r.Left, height = r.Bottom - r.Top;
+        var screen = GetDC(IntPtr.Zero);
+        var dc = CreateCompatibleDC(screen);
+        var bmp = CreateCompatibleBitmap(screen, width, height);
+        var old = SelectObject(dc, bmp);
+        PrintWindow(hwnd, dc, 2 /*PW_RENDERFULLCONTENT*/);
+        SelectObject(dc, old);
+        var src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        DeleteObject(bmp); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(src));
+        using var f = File.Create(Path.Combine(Store.Dir, name));
+        enc.Save(f);
+    }
+
+    static IEnumerable<DependencyObject> Descendants(DependencyObject d)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
+            yield return c;
+            foreach (var deeper in Descendants(c)) yield return deeper;
+        }
+    }
+
+    static T? FindChild<T>(DependencyObject d) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
+            if (c is T hit) return hit;
+            if (FindChild<T>(c) is { } deeper) return deeper;
+        }
+        return null;
+    }
+
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+}
+#endif

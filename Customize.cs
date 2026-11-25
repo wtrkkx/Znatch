@@ -1,0 +1,36 @@
+namespace Znatch;
+
+// One customization switch: shown in Settings → Dostosuj and on the welcome screen.
+public sealed class CustomOption(string group, string label, string note, Func<Settings, bool> get, Action<Settings, bool> set)
+{
+    public string Group { get; } = group;
+    public string Label { get; } = label;
+    public string Note { get; } = note;
+    public bool On
+    {
+        get => get(Settings.Current);
+        set => set(Settings.Current, value);
+    }
+}
+
+// Full customization, like Firefox's "Customize": every piece of Znatch's chrome can be switched off.
+public static class Customize
+{
+    public static readonly List<CustomOption> Options =
+    [
+        new("Pasek kart", "Tylko ikony", "Karty po lewej jako same ikony; poszerza się, gdy piszesz adres", s => s.IconsOnly, (s, v) => s.IconsOnly = v),
+        new("Pasek kart", "Przestrzenie", "Ikony przestrzeni i „+” (przesuń dwoma palcami po kartach, by przełączyć)", s => s.ShowSpaces, (s, v) => s.ShowSpaces = v),
+        new("Pasek kart", "Tryb kompaktowy", "Niższe karty i wiersze", s => s.Compact, (s, v) => s.Compact = v),
+        new("Pasek kart", "Logo znatch.", "Na górze paska kart", s => s.ShowBrand, (s, v) => s.ShowBrand = v),
+        new("Pasek kart", "Przycisk położenia kart", "Karty u góry albo po lewej jednym kliknięciem", s => s.ShowLayoutButton, (s, v) => s.ShowLayoutButton = v),
+        new("Pasek kart", "Wiersz „Nowa karta”", "Pod listą kart (Ctrl+T działa zawsze)", s => s.ShowNewTabRow, (s, v) => s.ShowNewTabRow = v),
+        new("Pasek kart", "Pasek paneli bocznych", "AI, komunikatory i muzyka przy prawej krawędzi", s => s.RailVisible, (s, v) => s.RailVisible = v),
+        new("Pasek kart", "Schowany pasek kart", "Wraca, gdy piszesz adres (Ctrl+Shift+B)", s => s.Folded, (s, v) => s.Folded = v),
+        new("Ekran startowy", "Logo", "Nad polem wyszukiwania", s => s.StartShowLogo, (s, v) => s.StartShowLogo = v),
+        new("Ekran startowy", "Przyciski Prywatnie i Przez Tor", "Pod polem wyszukiwania", s => s.StartShowModes, (s, v) => s.StartShowModes = v),
+        new("Ekran startowy", "Skróty", "Strony, które otwierasz najczęściej", s => s.StartShowTopSites, (s, v) => s.StartShowTopSites = v),
+        new("Strony", "Odpowiedzi AI w nakładce", "Karta jak Siri w rogu okna; wyłączone = w panelu bocznym", s => s.AskOverlay, (s, v) => s.AskOverlay = v),
+        new("Strony", "Przycisk „Zapytaj AI” nad zaznaczonym tekstem", "Pyta AI, którego używasz najczęściej (Ctrl+Shift+E)", s => s.AskBubble, (s, v) => s.AskBubble = v),
+        new("Ekran startowy", "Zakładki", "Twoje zakładki, także przeniesione z innej przeglądarki", s => s.StartShowBookmarks, (s, v) => s.StartShowBookmarks = v),
+    ];
+}

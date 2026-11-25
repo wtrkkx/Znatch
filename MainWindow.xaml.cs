@@ -1,0 +1,1340 @@
+﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace Znatch;
+
+public partial class MainWindow : Window
+{
+    // Low RAM: background tabs get a low memory target at once, are suspended after 5 min
+    // and fully unloaded (WebView2 disposed, only URL kept) after 30 min.
+    // Spared: tabs playing audio and sites marked "keep awake".
+    static readonly TimeSpan SuspendAfter = TimeSpan.FromMinutes(5);
+    static readonly TimeSpan DiscardAfter = TimeSpan.FromMinutes(30);
+
+    enum Mode { Normal, NewTab, NewPrivate, FindTab, History }
+
+    static Settings S => Settings.Current;
+
+    readonly ObservableCollection<Tab> _tabs = [];
+    readonly Stack<SavedTab> _closed = new();
+    readonly DispatcherTimer _sleeper = new() { Interval = TimeSpan.FromMinutes(1) };
+    Task<CoreWebView2Environment>? _env;
+    Tab? _active;       // gets page commands and keyboard focus
+    Mode _mode;
+    bool _editing, _full;
+    WindowState _preFull;
+
+    CoreWebView2? Core => _active?.View?.CoreWebView2;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        BuildCards();
+        PinnedList.ItemsSource = Live(pinned: true);
+        TabsList.ItemsSource = Live(pinned: false);
+        _sleeper.Tick += OnSleeperTick;
+        _keyPoll.Tick += OnKeyPoll;
+        Activated += (_, _) => { _keyPoll.Start(); UpdateStoreBar(); };
+        LocationChanged += (_, _) =>
+        {
+            HideAsk();
+            if (_storeBar is { IsOpen: true } bar) { bar.IsOpen = false; bar.IsOpen = true; } // follows the window
+        };
+        AlignHint(StartInput, StartHint);
+        AlignHint(Address, Hint);
+        _lastEngine = S.Engine;
+        UpdateTips();
+        TabScroll.ScrollChanged += (_, _) => UpdateScrollMask();
+        ((System.Collections.Specialized.INotifyCollectionChanged)PinnedList.Items).CollectionChanged += (_, _) => FitAddress();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnSystemPreference;
+        ApplyLayout();
+    }
+
+    ListCollectionView Live(bool pinned)
+    {
+        var v = new ListCollectionView(_tabs) { Filter = o => ((Tab)o).Pinned == pinned && ((Tab)o).Space == _space, IsLiveFiltering = true };
+        v.LiveFilteringProperties.Add(nameof(Tab.Pinned));
+        return v;
+    }
+
+    // what the user sees: pinned first, then the rest
+    List<Tab> Ordered() => [.. _tabs.Where(t => t.Pinned && !t.Closing && t.Space == _space), .. _tabs.Where(t => !t.Pinned && !t.Closing && t.Space == _space)];
+
+    // every space, for the session file
+    List<Tab> AllOrdered() => [.. _tabs.Where(t => t.Pinned && !t.Closing), .. _tabs.Where(t => !t.Pinned && !t.Closing)];
+
+    // ---------- session ----------
+
+    void OnLoaded(object sender, RoutedEventArgs e)
+    {
+#if DEBUG
+        if (Environment.GetCommandLineArgs().Contains("--smoke")) { _ = Smoke(); return; }
+#endif
+        var s = Store.Load<Session?>("session.json", null);
+        if (S.Spaces.Count == 0) S.Spaces.Add(new("main", "Główna", SpaceGlyphs[0], false));
+        _space = SpaceById(S.Space)?.Id ?? S.Spaces[0].Id;
+        if (s is { Tabs.Count: > 0 })
+        {
+            foreach (var x in s.Tabs)
+                _tabs.Add(new Tab { Url = x.Url, Title = x.Title, Pinned = x.Pinned, Space = SpaceById(x.Space)?.Id ?? S.Spaces[0].Id });
+            var lead = s.Active >= 0 && s.Active < _tabs.Count ? _tabs[s.Active] : null;
+            if (lead != null) _space = lead.Space; // the space you left it in
+            Tab.CurrentSpace = _space;
+            RefreshTabViews();
+            if (lead == null) { if (Ordered() is { Count: > 0 } o) Activate(o[0]); else OpenStart(); }
+            else
+            {
+                Activate(lead);
+                var more = s.Panes ?? (s.Split >= 0 ? [s.Active, s.Split] : []);
+                foreach (var i in more)
+                    if (i >= 0 && i < _tabs.Count && _tabs[i].Space == _space && !_panes.Contains(_tabs[i]) && _panes.Count < MaxPanes)
+                        _panes.Add(_tabs[i]);
+                if (IsSplit) _ = Refresh();
+            }
+        }
+        else { Tab.CurrentSpace = _space; RefreshTabViews(); OpenStart(); } // a fresh start: the start screen, ready to type
+        BuildSpaceBar();
+        BuildRail();
+        _sleeper.Start();
+        _ = AdBlock.LoadAsync();
+        // first start: the welcome screen, once (finishing or skipping marks it done)
+        if (!S.Onboarded)
+            Dispatcher.InvokeAsync(() => new WelcomeWindow(this, OnSettingsChanged).ShowDialog(), DispatcherPriority.ApplicationIdle);
+    }
+
+    void OnClosing(object? sender, CancelEventArgs e)
+    {
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemPreference; // static event: don't leak the window
+        SaveSession();
+        History.Flush();
+    }
+
+    void SaveSession()
+    {
+        var keep = AllOrdered().Where(t => !t.Private && !t.IsStart).ToList(); // private and Tor tabs leave no trace
+        int Ix(Tab? t) => t == null ? -1 : keep.IndexOf(t);
+        Store.Save("session.json", new Session(
+            // the first page on screen that is kept (a new or private tab in front isn't), or none
+            [.. keep.Select(t => new SavedTab(t.Url, t.Title, t.Pinned, t.Space))], _panes.Select(Ix).FirstOrDefault(i => i >= 0, -1),
+            Panes: IsSplit ? [.. _panes.Select(Ix).Where(i => i >= 0)] : null));
+    }
+
+    // ---------- tabs ----------
+
+    Tab Open(string url, bool priv = false, bool tor = false)
+    {
+        var t = new Tab { Url = url, Title = url, Private = priv || tor, Tor = tor };
+        Insert(t);
+        Activate(t);
+        return t;
+    }
+
+    void Insert(Tab t) => _tabs.Insert(_active == null ? _tabs.Count : _tabs.IndexOf(_active) + 1, t);
+
+    async void Activate(Tab? t)
+    {
+        if (t == null) return;
+        if (_active != null) _active.LastActive = DateTime.Now;
+        HideAsk();
+        if (!_panes.Contains(t)) { _panes.Clear(); _panes.Add(t); } // a tab not on screen replaces the split
+        _active = t;
+        t.LastActive = DateTime.Now;
+        if (!_editing) Address.Text = t.Url;
+        Title = t.Title.Length > 0 ? $"{t.Title} — Znatch" : "Znatch";
+        UpdateShield();
+        UpdateStoreBar();
+        _ = Dispatcher.InvokeAsync(() => (TabsList.ItemContainerGenerator.ContainerFromItem(t) as FrameworkElement)?.BringIntoView(),
+                               DispatcherPriority.Loaded);
+        await Refresh();
+        if (_active != t || _editing) return;
+        if (t.IsStart) StartInput.Focus(); else t.View?.Focus();
+    }
+
+    async Task Refresh()
+    {
+        foreach (var t in _tabs)
+        {
+            t.IsShown = _panes.Contains(t);
+            if (t.View is { } v) Place(t, v);
+        }
+        LayoutPanes(); // the outlined pane receives page commands
+        StartPage.Visibility = ShowsStart ? Visibility.Visible : Visibility.Collapsed;
+        if (StartPage.IsVisible) UpdateStart(); // a different kind of new tab (private, Tor) may now be shown
+        foreach (var t in _tabs.Where(t => t.IsShown && t.View == null && !t.IsStart).ToList()) await Wake(t);
+    }
+
+    void Place(Tab t, WebView2 v)
+    {
+        bool visible = t.IsShown && (!_full || t == _active);
+        v.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        int i = _panes.IndexOf(t);
+        PutIn(v, Cell(Math.Max(i, 0), _full ? 1 : _panes.Count));
+        // inset inside its card (1) or inside the accent ring in split view (2); edge to edge in fullscreen
+        v.Margin = new Thickness(_full ? 0 : IsSplit ? 2 : 1);
+        Round(v);
+        if (v.CoreWebView2 is not { } c) return;
+        if (visible && t.Suspended) { c.Resume(); t.Suspended = false; }
+        c.MemoryUsageTargetLevel = visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
+    }
+
+    async Task Wake(Tab t)
+    {
+        CoreWebView2Environment? torEnv = null;
+        if (t.Tor && (torEnv = await TorEnv()) == null)
+        {
+            ShowToast("\uE7BA", "Tor nie działa · włącz Tor Browser albo usługę tor", shake: true);
+            Close(t);
+            return;
+        }
+        if (t.View != null || t.Closing) return; // woken or closed while we were looking for Tor
+        // one shared environment = one browser process for all normal and private tabs
+        _env ??= CreateEnv();
+        var wv = new WebView2 { DefaultBackgroundColor = CardColor() };
+        t.View = wv;
+        Place(t, wv);
+        Host.Children.Add(wv);
+        wv.SizeChanged += (_, _) => Round(wv);
+        wv.GotFocus += (_, _) => { if (_active != t && t.IsShown) Activate(t); }; // clicked into the other split pane
+
+        var env = torEnv ?? await _env;
+        try
+        {
+            if (t.Private)
+            {
+                var o = env.CreateCoreWebView2ControllerOptions();
+                o.IsInPrivateModeEnabled = true; // own cookie jar, nothing written to disk
+                await wv.EnsureCoreWebView2Async(env, o);
+            }
+            else if (!t.Tor && SpaceById(t.Space) is { Fresh: true } fresh)
+            {
+                // a "fresh" space is its own profile: separate logins, cookies and history in the engine
+                var o = env.CreateCoreWebView2ControllerOptions();
+                o.ProfileName = "space-" + fresh.Id;
+                await wv.EnsureCoreWebView2Async(env, o);
+            }
+            else await wv.EnsureCoreWebView2Async(env);
+        }
+        catch (Exception) when (t.View != wv) { return; } // tab closed while loading
+        if (t.View != wv) return;
+        Round(wv); // the HWND exists now
+
+        var core = wv.CoreWebView2;
+        core.Settings.IsPasswordAutosaveEnabled = !t.Private;
+        core.Settings.IsGeneralAutofillEnabled = !t.Private;
+        ApplyProfile(t, core);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Peek); // Shift+click a link → preview
+        if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
+        if (!t.Tor) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
+        RegisterDark(t, core);
+        core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
+
+        core.DocumentTitleChanged += (_, _) =>
+        {
+            t.Title = core.DocumentTitle.Length > 0 ? core.DocumentTitle : t.Host;
+            if (!t.Private) History.Add(core.Source, t.Title, visit: false);
+            if (t == _active) Title = $"{t.Title} — Znatch";
+        };
+        core.SourceChanged += (_, _) =>
+        {
+            t.Url = core.Source;
+            if (t == _active && !_editing) Address.Text = t.Url;
+            if (t == _active) { UpdateShield(); UpdateStoreBar(); }
+        };
+        core.FaviconChanged += async (_, _) =>
+        {
+            t.RawIcon = await Favicon(core);
+            t.Icon = Themed(t.RawIcon);
+            if (!t.Private && t.RawIcon != null) Logos.RememberSite(t.Host, t.RawIcon); // for the start screen tiles
+        };
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!e.IsRedirected)
+            {
+                t.BlockedAds = t.BlockedTrackers = 0;
+                if (e.Uri != t.CleanedTo) t.CleanedLinks = 0; // the cleaned address keeps its "cleaned" note
+                t.CleanedTo = null;
+            }
+            // tracking tags (utm_*, fbclid, gclid…) come off before the page sees them
+            if (Tracks(t, e.Uri) && Privacy.Clean(e.Uri) is { } clean)
+            {
+                e.Cancel = true;
+                t.CleanedLinks++;
+                t.CleanedTo = clean;
+                Dispatcher.InvokeAsync(() => { try { core.Navigate(clean); } catch (ArgumentException) { } });
+                return;
+            }
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) t.NavHost = u.Host;
+            t.Loading = true; // spinner shows at once: feedback well under the 400 ms Doherty threshold
+            if (t == _askTab) HideAsk();
+            t.Capturing = t.Picking = false; // a new page can't answer an overlay the old one showed
+        };
+        core.NavigationCompleted += (_, e) =>
+        {
+            t.Loading = false;
+            if (e.IsSuccess && !t.Private) History.Add(core.Source, t.Title); // one visit per real navigation
+        };
+        core.NewWindowRequested += (_, e) =>
+        {
+            // sign-in pop-ups ("Continue with Google"…) float over the page like a preview, in the tab's own
+            // engine and profile (private, Tor and fresh spaces included), and close themselves when done
+            if (PopupWindow.IsPopup(e))
+            {
+                var profile = !t.Private && SpaceById(t.Space) is { Fresh: true } fs ? "space-" + fs.Id : null;
+                new PopupWindow(this, Task.FromResult(env), e, profile, inPrivate: t.Private).Show();
+                return;
+            }
+            // give the page a real new window (keeps window.opener, so sign-in pop-ups work), shown as a tab
+            // same network and profile as the opener: WebView2 can only adopt a window from its own environment,
+            // and a Tor page's popup must never load outside Tor
+            var nt = new Tab { Url = e.Uri, Title = e.Uri, Private = t.Private, Tor = t.Tor, Space = t.Space, Pending = (e, e.GetDeferral()) };
+            Insert(nt);
+            // a page in another space opened it: it waits there, it doesn't pull you over
+            if (t.Space == _space) Activate(nt); else _ = Wake(nt);
+        };
+        core.WindowCloseRequested += (_, _) => Close(t);
+        core.DOMContentLoaded += (_, _) => InjectHidden(t);
+        core.WebMessageReceived += (_, e) => OnPageMessage(t, e);
+        // shortcut: every request crosses into .NET for the domain check; fine for a domain list, move to a
+        // native filter if it ever shows up in profiles
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += (_, e) => Filter(t, env, e);
+        core.ContainsFullScreenElementChanged += (_, _) => SetFullscreen(core.ContainsFullScreenElement || _userFull);
+
+        Place(t, wv);
+        if (t.Pending is { } p)
+        {
+            t.Pending = null;
+            p.Req.NewWindow = core;
+            p.Req.Handled = true;
+            p.Deferral.Complete();
+        }
+        else Go(t, t.Url);
+        if (t == _active && !_editing) wv.Focus();
+    }
+
+    static async void ApplyProfile(Tab t, CoreWebView2 c)
+    {
+        c.Profile.PreferredColorScheme = App.Scheme;
+        // Edge's built-in tracker blocking, on top of our list
+        c.Profile.PreferredTrackingPreventionLevel = S.AntiTracking
+            ? CoreWebView2TrackingPreventionLevel.Strict : CoreWebView2TrackingPreventionLevel.Balanced;
+        if (!t.Private) return;
+        // the InPrivate profile ignores PreferredColorScheme, so emulate the media feature for this page instead
+        var value = App.Scheme switch
+        {
+            CoreWebView2PreferredColorScheme.Light => "light",
+            CoreWebView2PreferredColorScheme.Dark => "dark",
+            _ => "",
+        };
+        try
+        {
+            await c.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia",
+                JsonSerializer.Serialize(new { features = new[] { new { name = "prefers-color-scheme", value } } }));
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // page closed meanwhile
+    }
+
+    // light themes: multiply-style so white icon backgrounds melt into the tab
+    static ImageSource? Themed(BitmapSource? raw) => raw == null || App.Dark ? raw : Favicons.Multiply(raw);
+
+    internal static async Task<BitmapSource?> Favicon(CoreWebView2 c)
+    {
+        try
+        {
+            using var s = await c.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+            var ms = new MemoryStream();
+            await s.CopyToAsync(ms);
+            if (ms.Length == 0) return null;
+            ms.Position = 0;
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.DecodePixelWidth = 32;
+            b.StreamSource = ms;
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch (Exception) { return null; } // broken or missing icon: the letter stays
+    }
+
+    void Go(Tab t, string url)
+    {
+        t.Url = url;
+        if (t.View == null && t.IsShown) { _ = Refresh(); return; } // a start tab gets its WebView now; Wake navigates
+        if (t.View?.CoreWebView2 is not { } c || url.Length == 0) return; // Wake() navigates when ready
+        try { c.Navigate(url); }
+        catch (ArgumentException) { c.Navigate(Omnibox.SearchFor(url)); } // malformed URL: search it instead
+    }
+
+    void Close(Tab? t)
+    {
+        if (t == null || t.Closing || !_tabs.Contains(t)) return;
+        var order = Ordered();
+        int i = order.IndexOf(t);
+        if (!t.Private && !t.IsStart) _closed.Push(new SavedTab(t.Url, t.Title, t.Pinned));
+        // the state changes now (next tab active at once, a second Ctrl+W hits the next tab);
+        // only the row stays a moment to play its wind-up and fold away
+        t.Closing = true;
+        var icon = t.Icon;
+        Unload(t);
+        t.Icon = icon; // keep the favicon on screen while it folds away
+        t.Loading = false;
+        var removal = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(260) };
+        removal.Tick += (_, _) => { removal.Stop(); _tabs.Remove(t); };
+        removal.Start();
+        if (t.Pending is { } p) { p.Req.Handled = true; p.Deferral.Complete(); t.Pending = null; }
+
+        int pane = _panes.IndexOf(t);
+        if (IsSplit && pane >= 0)
+        {
+            // the other pages keep their places (one left alone gets the full area); the next one takes over
+            _panes.RemoveAt(pane);
+            if (t == _active) Activate(_panes[Math.Min(pane, _panes.Count - 1)]);
+            else _ = Refresh();
+            return;
+        }
+        if (t != _active) return;
+        _active = null;
+        _panes.Clear();
+        var rest = Ordered();
+        if (rest.Count > 0) Activate(rest[Math.Clamp(i, 0, rest.Count - 1)]);
+        else { Title = "Znatch"; OpenStart(); } // never an empty window: the start screen comes back
+    }
+
+    void Reopen()
+    {
+        if (!_closed.TryPop(out var c)) { ShowToast("", "Brak zamkniętych kart", shake: true); return; }
+        var t = Open(c.Url);
+        t.Title = c.Title;
+        t.Pinned = c.Pinned;
+    }
+
+    void Unload(Tab t)
+    {
+        if (t.View is not { } v) return;
+        t.View = null;
+        t.Suspended = false;
+        t.Icon = t.RawIcon = null;
+        Host.Children.Remove(v);
+        v.Dispose();
+    }
+
+    async void OnSleeperTick(object? sender, EventArgs e)
+    {
+        foreach (var t in _tabs.ToList())
+        {
+            if (t.IsShown || t.View?.CoreWebView2 is not { } c || c.IsDocumentPlayingAudio || S.AwakeHosts.Contains(t.Host))
+                continue;
+            var idle = DateTime.Now - t.LastActive;
+            if (idle > DiscardAfter) Unload(t);
+            else if (idle > SuspendAfter && !t.Suspended)
+            {
+                try { t.Suspended = await c.TrySuspendAsync(); }
+                catch (Exception) { } // tab closed or shown meanwhile
+            }
+        }
+        SaveSession(); // also survive crashes, not just clean exits
+        History.Flush();
+        SleepPanels();
+    }
+
+    void Cycle(int step)
+    {
+        var o = Ordered();
+        if (o.Count == 0) return;
+        int i = _active == null ? 0 : o.IndexOf(_active);
+        Activate(o[(i + step + o.Count) % o.Count]);
+    }
+
+    void Nth(int i)
+    {
+        var o = Ordered();
+        if (o.Count > 0) Activate(i == 8 ? o[^1] : o[Math.Min(i, o.Count - 1)]); // Ctrl+9 = last tab
+    }
+
+    void ToggleSplit()
+    {
+        if (IsSplit) { _panes.Clear(); if (_active != null) _panes.Add(_active); _ = Refresh(); return; }
+        if (_active == null || _active.IsStart) return;
+        var o = Ordered().Where(x => !x.IsStart).ToList();
+        int i = o.IndexOf(_active);
+        var partner = i + 1 < o.Count ? o[i + 1] : i > 0 ? o[i - 1] : null;
+        if (partner == null) { partner = new Tab { Url = _active.Url, Title = _active.Title, Private = _active.Private, Tor = _active.Tor }; Insert(partner); }
+        _panes.Clear();
+        _panes.Add(_active);
+        _panes.Add(partner);
+        _ = Refresh();
+    }
+
+    void SetFullscreen(bool on)
+    {
+        if (on == _full) return;
+        _full = on;
+        if (on)
+        {
+            _preFull = WindowState;
+            WindowChrome.SetWindowChrome(this, null); // a chromed window maximizes to the work area, not the screen
+            WindowStyle = WindowStyle.None;
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            // leave the full-monitor maximize first: a style change doesn't recompute the maximized rect
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            WindowChrome.SetWindowChrome(this, _chrome);
+            WindowState = _preFull;
+        }
+        Caption.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        ApplyInset();
+        UpdateStrip();
+        _ = Refresh();
+    }
+
+    // ---------- adblock & page features ----------
+
+    // per site, ads and tracking switch separately; a private tab's switches last until it closes
+    readonly HashSet<string> _privAdsOff = [], _privTrackingOff = [];
+    bool BlocksAds(Tab t) => S.AdBlock && !(t.Private ? _privAdsOff : S.AdBlockOff).Contains(t.Host);
+    bool Tracks(Tab t, string? url = null)
+    {
+        var host = url != null && Uri.TryCreate(url, UriKind.Absolute, out var u) ? (u.Host.StartsWith("www.") ? u.Host[4..] : u.Host) : t.Host;
+        return S.AntiTracking && !(t.Private ? _privTrackingOff : S.TrackingOff).Contains(host);
+    }
+
+    void Filter(Tab t, CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        bool ads = BlocksAds(t), track = Tracks(t);
+        if (track)
+        {
+            // "do not track" and Global Privacy Control ("do not sell or share") on every request
+            try { e.Request.Headers.SetHeader("Sec-GPC", "1"); e.Request.Headers.SetHeader("DNT", "1"); }
+            catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        }
+        if (!ads && !track) return;
+        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u)) return;
+        var kind = AdBlock.Classify(u.Host);
+        if (kind == AdBlock.Kind.None || (kind == AdBlock.Kind.Ad ? !ads : !track)) return;
+        if (u.Host == t.NavHost || AdBlock.Blocks(t.Host)) return; // the page itself, or a listed site visited on purpose
+        e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "");
+        if (kind == AdBlock.Kind.Ad) t.BlockedAds++; else t.BlockedTrackers++;
+        if (t == _active) UpdateShield();
+    }
+
+    async void InjectHidden(Tab t)
+    {
+        if (t.View?.CoreWebView2 is not { } c) return;
+        var list = S.Hidden.GetValueOrDefault(t.Host) ?? [];
+        // one rule per selector: a single bad selector must not cancel the rest
+        var css = string.Concat(list.Select(s => s + "{display:none!important}"));
+        try
+        {
+            await c.ExecuteScriptAsync(
+                $"(()=>{{let s=document.getElementById('__zn_hidden');if(!s){{if({(list.Count == 0 ? "true" : "false")})return;s=document.createElement('style');s.id='__zn_hidden';document.documentElement.appendChild(s)}}s.textContent={JsonSerializer.Serialize(css)}}})()");
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // tab closed meanwhile
+    }
+
+    void OnPageMessage(Tab t, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        // trust boundary: only the top page of this site may add hide rules or open a preview
+        if (t.Host.Length == 0 || !Uri.TryCreate(e.Source, UriKind.Absolute, out var src) ||
+            src.Host.Replace("www.", "") != t.Host.Replace("www.", "")) return;
+        try
+        {
+            using var d = JsonDocument.Parse(e.WebMessageAsJson);
+            if (d.RootElement.TryGetProperty("sel", out var selection)) { OnSelection(t, selection); return; }
+            if (d.RootElement.TryGetProperty("capture", out var cap)) { OnCapture(t, cap.Clone()); return; }
+            if (d.RootElement.TryGetProperty("peek", out var pk))
+            {
+                // a real Shift+click: Shift held while Znatch is the active window (the keyboard state is global)
+                // …and a real mouse click just now; at most one a second (a page can't flood tabs)
+                if (!IsActive || !Down(0x10) || !RecentClick() || DateTime.Now - t.LastPeek < TimeSpan.FromSeconds(1)
+                    || pk.GetString() is not { } link || !Uri.TryCreate(link, UriKind.Absolute, out var lu) || lu.Scheme is not ("http" or "https"))
+                    return;
+                t.LastPeek = DateTime.Now;
+                if (t.Private) Open(lu.AbsoluteUri, true, t.Tor);
+                else Peek(lu.AbsoluteUri, t);
+                return;
+            }
+            if (!d.RootElement.TryGetProperty("hide", out var h)) return;
+            if (h.ValueKind == JsonValueKind.Null) { t.Picking = false; return; } // picker cancelled
+            if (h.GetString() is not { Length: > 0 and < 1000 } sel || sel.Contains('{') || sel.Contains('}')) return;
+            // a page can't add rules on its own: only while your Ctrl+Shift+H picker runs, for 2 minutes at most
+            if (!t.Picking || DateTime.Now - t.PickingAt > TimeSpan.FromMinutes(2)) return;
+            t.Picking = false;
+            if (t.Private) { ShowToast("\uED1A", "Ukryto (tylko do zamknięcia karty prywatnej)"); return; }
+            if (!S.Hidden.TryGetValue(t.Host, out var list)) S.Hidden[t.Host] = list = [];
+            if (!list.Contains(sel)) list.Add(sel);
+            S.Save();
+            _lastHide = (t, t.Host, sel, DateTime.Now);
+            ShowToast("", $"Ukryto · {Commands.KeyOf("undo-hide")} cofa, {Commands.KeyOf("hidden")} pokazuje ukryte");
+        }
+        catch (JsonException) { }
+    }
+
+    void ShowHidden(Tab? t)
+    {
+        if (t == null || !S.Hidden.Remove(t.Host)) return;
+        S.Save();
+        t.View?.CoreWebView2?.Reload();
+        ShowToast("", "Przywrócono ukryte elementy");
+    }
+
+    // ---------- feedback ----------
+
+    DispatcherTimer? _toastTimer;
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int index, int value);
+
+    // Exaggerated feedback: a pill pops in with a big overshoot near the top of the page and leaves quickly.
+    // Errors also shake, so "nothing happened" never looks like "it didn't hear me".
+    void ShowToast(string glyph, string text, bool shake = false)
+    {
+        if (Host.ActualWidth < 1) return;
+        ToastIcon.Text = glyph;
+        ToastText.Text = text;
+        ToastBody.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Toast.HorizontalOffset = (Host.ActualWidth - ToastBody.DesiredSize.Width) / 2;
+        Toast.VerticalOffset = 6;
+        Toast.IsOpen = true;
+        if (PresentationSource.FromVisual(ToastBody) is HwndSource src) // click-through: WS_EX_TRANSPARENT
+            SetWindowLong(src.Handle, -20 /*GWL_EXSTYLE*/, GetWindowLong(src.Handle, -20) | 0x20);
+
+        var g = (TransformGroup)ToastBody.RenderTransform;
+        var scale = (ScaleTransform)g.Children[0];
+        var move = (TranslateTransform)g.Children[1];
+        ToastBody.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
+        var pop = new DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(380)) { EasingFunction = new BackEase { Amplitude = 0.9, EasingMode = EasingMode.EaseOut } };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-12, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        if (shake)
+        {
+            var k = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(420) };
+            double[] xs = [0, -12, 10, -7, 5, -2, 0];
+            for (int i = 0; i < xs.Length; i++)
+                k.KeyFrames.Add(new EasingDoubleKeyFrame(xs[i], KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(i * 60))));
+            move.BeginAnimation(TranslateTransform.XProperty, k);
+        }
+
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(shake ? 1700 : 1400) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer!.Stop();
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            fade.Completed += (_, _) => { if (ToastBody.Opacity < 0.01) Toast.IsOpen = false; };
+            ToastBody.BeginAnimation(OpacityProperty, fade);
+            var shrink = new DoubleAnimation(0.94, TimeSpan.FromMilliseconds(140));
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+        };
+        _toastTimer.Start();
+    }
+
+    // Staging: while you type an address, everything else in the strip steps back
+    void Stage(bool focus)
+    {
+        var to = new DoubleAnimation(focus ? 0.35 : 1, TimeSpan.FromMilliseconds(focus ? 140 : 180))
+            { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        foreach (UIElement el in new UIElement[] { PinnedList, TabScroll, Buttons, Brand })
+            el.BeginAnimation(OpacityProperty, to);
+    }
+
+    // Pose to pose: switching tabs top/left jumps between two layouts, the strip slides in from its new edge
+    void ToggleLayout()
+    {
+        S.TopTabs = !S.TopTabs;
+        S.Save();
+        ApplyLayout();
+        var spring = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
+        var tr = (TranslateTransform)Strip.RenderTransform;
+        tr.BeginAnimation(TranslateTransform.XProperty, S.TopTabs ? null : new DoubleAnimation(-16, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring });
+        tr.BeginAnimation(TranslateTransform.YProperty, S.TopTabs ? new DoubleAnimation(-12, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring } : null);
+        Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        ((RotateTransform)LayoutBtn.RenderTransform).BeginAnimation(RotateTransform.AngleProperty,
+            new DoubleAnimation(S.TopTabs ? 0 : 90, S.TopTabs ? 90 : 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } });
+    }
+
+    void OnLayoutClick(object sender, RoutedEventArgs e)
+    {
+        if (S.TopTabs) ToggleLayout(); else ToggleIconsOnly();
+    }
+
+    // right-click on the sidebar button: tabs on top / on the left
+    void OnLayoutRightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        ToggleLayout();
+        e.Handled = true;
+    }
+
+    // the sidebar folds to its logos and back, smoothly (ease-in-out, like macOS)
+    void ToggleIconsOnly()
+    {
+        double from = Strip.ActualWidth;
+        S.IconsOnly = !S.IconsOnly;
+        S.Save();
+        OnSettingsChanged();
+        Strip.BeginAnimation(WidthProperty, new DoubleAnimation(from, Strip.Width, TimeSpan.FromMilliseconds(280))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }, FillBehavior = FillBehavior.Stop });
+    }
+
+    // keyboard move of a tab within its group (Jakob: Ctrl+Shift+PgUp/PgDn like Chrome)
+    void MoveTab(int step)
+    {
+        if (_active == null) return;
+        var group = Ordered().Where(x => x.Pinned == _active.Pinned).ToList();
+        int i = group.IndexOf(_active), j = i + step;
+        if (j < 0 || j >= group.Count) return;
+        _tabs.Move(_tabs.IndexOf(_active), _tabs.IndexOf(group[j]));
+    }
+
+    async void Run(string js)
+    {
+        if (Core is { } c) await c.ExecuteScriptAsync(js);
+    }
+
+    async void Cdp(string method, object args)
+    {
+        if (Core is not { } c) return;
+        try { await c.CallDevToolsProtocolMethodAsync(method, JsonSerializer.Serialize(args)); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+    }
+
+    // ---------- tab strip ----------
+
+    const double CaptionBand = 44;  // drag band + window buttons when the strip isn't across the top
+    const double TopStrip = 52;     // strip height with tabs on top
+    const double CaptionReserve = 150; // 3 window buttons (46 each) + gap, kept free at the right of the top strip
+    const double PageRadius = 13;      // concentric: card 14 around it (1px gap), split ring 15 (2px gap)
+
+    void ApplyLayout()
+    {
+        bool top = S.TopTabs;
+        DockPanel.SetDock(Strip, top ? Dock.Top : Dock.Left);
+        FitStrip();
+        Strip.Height = top ? TopStrip : double.NaN;
+
+        DockPanel.SetDock(Brand, top ? Dock.Left : Dock.Top);
+        Brand.Height = top ? double.NaN : CaptionBand;
+        Brand.Margin = top ? new Thickness(18, 0, 12, 0) : new Thickness(19, 0, 0, 0);
+        BrandText.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
+
+        DockPanel.SetDock(AddressBox, top ? Dock.Right : Dock.Top);
+        FitAddress();
+        AddressBox.Margin = top ? new Thickness(6, 8, CaptionReserve, 8) : new Thickness(10, 2, 10, 10);
+
+        DockPanel.SetDock(PinnedList, top ? Dock.Left : Dock.Top);
+        PinnedList.ItemsPanel = (ItemsPanelTemplate)Resources[top ? "HPanel" : "Wrap"];
+        // maximized + tabs on top: the top screen edge belongs to the tabs (Fitts). Hit areas start at the edge,
+        // the visible pills keep their place through TabInset.
+        bool edge = top && WindowState == WindowState.Maximized && !_full;
+        double t8 = edge ? 0 : 8;
+        PinnedList.Margin = top ? new Thickness(0, t8, 4, 8) : new Thickness(9, 0, 9, 6);
+
+        DockPanel.SetDock(Buttons, top ? Dock.Right : Dock.Bottom);
+        Buttons.Margin = top ? new Thickness(0, 8, 0, 8) : new Thickness(8, 4, 8, 8);
+        // the layout button shows where the tabs are: dock-left glyph, turned 90° = dock-top (follows through)
+        var turn = (RotateTransform)LayoutBtn.RenderTransform;
+        turn.BeginAnimation(RotateTransform.AngleProperty, null);
+        turn.Angle = top ? 90 : 0;
+
+        // "Nowa karta" sits right after the last tab: a full-width row on the left, an icon pill on top
+        DockPanel.SetDock(NewTabRow, top ? Dock.Right : Dock.Top);
+        NewTabRow.Margin = top ? new Thickness(0, t8, 4, 8) : new Thickness(10, 0, 10, 2);
+        NewTabText.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
+        NewTabRow.Width = top ? 40 : double.NaN;
+        // customization: each piece of chrome can be switched off
+        NewTabRow.Visibility = S.ShowNewTabRow ? Visibility.Visible : Visibility.Collapsed;
+        LayoutBtn.Visibility = S.ShowLayoutButton ? Visibility.Visible : Visibility.Collapsed;
+        NewTabRow.HorizontalAlignment = top ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+
+        TabsList.ItemsPanel = (ItemsPanelTemplate)Resources[top ? "HPanel" : "VPanel"];
+        Resources["TabW"] = top ? 198.0 : double.NaN; // on the Root, so the close fold shrinks the whole slot
+        TabScroll.HorizontalScrollBarVisibility = top ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
+        TabScroll.VerticalScrollBarVisibility = top ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        TabScroll.Margin = top ? new Thickness(2, t8, 4, 8) : new Thickness(9, 0, 9, 0);
+
+        // tabs on top are rounded squares; in the sidebar, rounded rows with an accent marker
+        double dense = S.Compact ? 6 : 0;
+        Resources["TabH"] = top ? (edge ? 42.0 : 34.0) - (edge ? 0 : dense) : 38.0 - dense;
+        Resources["TabInset"] = new Thickness(0, edge ? 8 : 0, 0, 0);
+        Resources["TabR"] = new CornerRadius(top ? 10 : 12); // rounded squares, not pills
+        Resources["PillVis"] = top ? Visibility.Collapsed : Visibility.Visible;
+        // icons only: every tab draws as a tile, the two buttons stack
+        bool tiny = Tiny;
+        foreach (var t in _tabs) t.Relayout();
+        Buttons.Orientation = tiny ? Orientation.Vertical : Orientation.Horizontal;
+        DockPanel.SetDock(SpaceBar, top ? Dock.Right : Dock.Bottom);
+        SpaceBar.Margin = top ? new Thickness(0, 8, 2, 8) : new Thickness(8, 0, 8, 2);
+        SpaceBar.HorizontalAlignment = top || tiny ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        BuildSpaceBar();
+        if (tiny) NewTabText.Visibility = Visibility.Collapsed;
+        UpdateStrip();
+        _layoutKey = LayoutKey(); // whoever called, settings changes now compare against what is shown
+    }
+
+    // Ctrl+Shift+B folds the strip away; it comes back while you type in the address field.
+    // Also keeps the page card out of the caption band: a page HWND under the window buttons would swallow them.
+    bool Tiny => S.IconsOnly && !S.TopTabs;
+
+    void UpdateStrip()
+    {
+        FitStrip(); // icons-only widens while you type an address
+        bool visible = !_full && !(S.Folded && !_editing && !_revealed);
+        Strip.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        bool topStrip = S.TopTabs && visible;
+        bool rail = S.RailVisible && !_full;
+        double topGap = _full ? 0 : topStrip ? 0 : CaptionBand;
+        Host.Margin = _full ? new Thickness(0)
+            : new Thickness(topStrip || !visible ? 10 : 0, topGap, rail ? 0 : 10, 10);
+        Rail.Visibility = rail ? Visibility.Visible : Visibility.Collapsed;
+        Rail.Margin = new Thickness(0, topGap, 0, 0);
+        PanelHost.Margin = new Thickness(0, topGap, 0, _full ? 0 : 10);
+        PanelHost.Visibility = _full ? Visibility.Collapsed : Visibility.Visible;
+        if (_chrome != null) _chrome.CaptionHeight = topStrip ? TopStrip : CaptionBand;
+    }
+
+    // ---------- window chrome ----------
+
+    WindowChrome? _chrome;
+
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        _chrome = WindowChrome.GetWindowChrome(this);
+        int round = 2; // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND: rounded window on Windows 11
+        DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 33, ref round, sizeof(int));
+        UpdateStrip();
+        ApplyInset();
+        HookSwipe(); // two-finger sideways swipe over the tabs switches spaces
+    }
+
+    // Pages are separate HWNDs that WPF can't clip, so their corners are cut with a window region.
+    // shortcut: GDI regions aren't antialiased (corners are slightly stepped); fine at radius 12.
+    void Round(WebView2 v) => Round(v, PageRadius);
+
+    void Round(WebView2 v, double radius)
+    {
+        if (v.Handle == IntPtr.Zero || v.ActualWidth < 1 || v.ActualHeight < 1) return;
+        if (_full) { SetWindowRgn(v.Handle, IntPtr.Zero, true); return; }
+        var s = VisualTreeHelper.GetDpi(v);
+        // size the region exactly like HwndHost places the HWND: round both edges, then subtract
+        var p = v.TransformToAncestor(this).Transform(new Point());
+        static int Px(double x) => (int)Math.Round(x, MidpointRounding.AwayFromZero);
+        int w = Px((p.X + v.ActualWidth) * s.DpiScaleX) - Px(p.X * s.DpiScaleX);
+        int h = Px((p.Y + v.ActualHeight) * s.DpiScaleY) - Px(p.Y * s.DpiScaleY);
+        int d = (int)Math.Round(2 * radius * s.DpiScaleX);
+        SetWindowRgn(v.Handle, CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d), true); // the OS owns the region now
+    }
+
+    // A maximized window hangs past the screen edge by its resize frame. Pull the content back in and
+    // clip the overhang, or it shows as a strip on the neighbouring monitor. Restored windows get no
+    // region, so Windows 11 keeps their rounded corners and shadow.
+    void ApplyInset()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        int px = 0;
+        uint dpi = GetDpiForWindow(hwnd);
+        if (WindowState == WindowState.Maximized)
+            px = GetSystemMetricsForDpi(32 /*SM_CXSIZEFRAME*/, dpi) + GetSystemMetricsForDpi(92 /*SM_CXPADDEDBORDER*/, dpi);
+        Frame.Margin = new Thickness(px / (dpi / 96.0));
+        if (px == 0) { SetWindowRgn(hwnd, IntPtr.Zero, true); return; }
+        GetWindowRect(hwnd, out var r);
+        SetWindowRgn(hwnd, CreateRectRgn(px, px, r.Right - r.Left - px, r.Bottom - r.Top - px), true);
+    }
+
+    struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+
+    // tabs on top: the address pill gives way so tabs and buttons keep room on narrow windows
+    void FitAddress() => AddressBox.Width = S.TopTabs
+        ? Math.Clamp(ActualWidth - 280 - 48 * PinnedList.Items.Count - 160, 140, 340) // 280 = brand, buttons, margins
+        : double.NaN;
+
+    void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        FitAddress();
+        FitStrip();
+    }
+
+    // dynamic viewport: the sidebar takes about a fifth of the window, within limits
+    void FitStrip()
+    {
+        bool narrow = Tiny && !_editing;
+        Strip.Width = S.TopTabs ? double.NaN : narrow ? 64 : Math.Clamp(ActualWidth * 0.2, 208, 280);
+        AddressBox.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        BrandText.Visibility = S.TopTabs || narrow ? Visibility.Collapsed : Visibility.Visible;
+        // tabs on top in a narrow window: with a single space its bar gives the room to the tabs
+        SpaceBar.Visibility = S.ShowSpaces && !(S.TopTabs && ActualWidth < 900 && S.Spaces.Count < 2) ? Visibility.Visible : Visibility.Collapsed;
+        // the puzzle button likewise, until there is an extension
+        ExtBtn.Visibility = S.TopTabs && ActualWidth < 900 && S.ExtensionFolders.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // narrow window with tabs on top: the logo gives its room to the tabs
+        Brand.Visibility = !S.ShowBrand || (S.TopTabs && ActualWidth < 720) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // "Jak w systemie": follow Windows switching light/dark while running
+    void OnSystemPreference(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == Microsoft.Win32.UserPreferenceCategory.General && S.Theme == "system")
+            Dispatcher.InvokeAsync(OnSettingsChanged);
+    }
+
+    void OnStateChanged(object? sender, EventArgs e)
+    {
+        ApplyInset();
+        if (S.TopTabs) ApplyLayout(); // tab hit areas reach the screen edge only while maximized
+        bool max = WindowState == WindowState.Maximized;
+        var glyph = max ? "\uE923" : "\uE922"; // restore / maximize
+        if (MaxBtn.Content as string != glyph || MaxBtn.Effect != null) BlurSwap(MaxBtn, () => MaxBtn.Content = glyph, 1);
+        // Fitts: maximized, the close button reaches the screen corner (an infinitely big target)
+        Caption.Margin = max ? new Thickness(0) : new Thickness(0, 4, 4, 0);
+        MaxBtn.ToolTip = max ? "Przywróć" : "Maksymalizuj";
+    }
+
+    // blurred icon swap: the old content blurs and fades out, the new one comes in sharp
+    static void BlurSwap(UIElement el, Action swap, double opacity)
+    {
+        var blur = new BlurEffect { Radius = 0 };
+        el.Effect = blur;
+        var outTime = TimeSpan.FromMilliseconds(90);
+        var inTime = TimeSpan.FromMilliseconds(160);
+        var fadeOut = new DoubleAnimation(0, outTime);
+        fadeOut.Completed += (_, _) =>
+        {
+            if (el.Effect != blur) return; // superseded by a newer swap
+            swap();
+            el.BeginAnimation(OpacityProperty, new DoubleAnimation(opacity, inTime));
+            var sharpen = new DoubleAnimation(0, inTime) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            sharpen.Completed += (_, _) => { if (el.Effect == blur) el.Effect = null; }; // no effect left running at rest
+            blur.BeginAnimation(BlurEffect.RadiusProperty, sharpen);
+        };
+        el.BeginAnimation(OpacityProperty, fadeOut);
+        blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(6, outTime));
+    }
+
+    void SetHint(string text)
+    {
+        if (Hint.Text != text || Hint.Effect != null) BlurSwap(Hint, () => Hint.Text = text, 0.45);
+    }
+
+    // masked edges: the tab list fades out where it continues, instead of being cut hard
+    void UpdateScrollMask()
+    {
+        bool top = S.TopTabs;
+        double len = top ? TabScroll.ActualWidth : TabScroll.ActualHeight;
+        double off = top ? TabScroll.HorizontalOffset : TabScroll.VerticalOffset;
+        double max = top ? TabScroll.ScrollableWidth : TabScroll.ScrollableHeight;
+        if (len < 1 || max <= 0) { TabScroll.OpacityMask = null; return; }
+        double f = Math.Min(28 / len, 0.3);
+        var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = top ? new Point(1, 0) : new Point(0, 1) };
+        b.GradientStops.Add(new GradientStop(off > 0.5 ? Colors.Transparent : Colors.Black, 0));
+        b.GradientStops.Add(new GradientStop(Colors.Black, f));
+        b.GradientStops.Add(new GradientStop(Colors.Black, 1 - f));
+        b.GradientStops.Add(new GradientStop(off < max - 0.5 ? Colors.Transparent : Colors.Black, 1));
+        b.Freeze();
+        TabScroll.OpacityMask = b;
+    }
+    void OnDpiChanged(object sender, DpiChangedEventArgs e)
+    {
+        ApplyInset();
+        Dispatcher.InvokeAsync(() => { foreach (var t in _tabs) if (t.View is { } v) Round(v); }, DispatcherPriority.Loaded);
+    }
+
+    void OnMinimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    void OnMaximize(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+    void OnCloseWindow(object sender, RoutedEventArgs e) => Close();
+
+    static System.Drawing.Color CardColor() =>
+        System.Drawing.Color.FromArgb(App.CardColor.R, App.CardColor.G, App.CardColor.B);
+
+    void OnTabWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!S.TopTabs) return;
+        TabScroll.ScrollToHorizontalOffset(TabScroll.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    void OnTabClick(object sender, MouseButtonEventArgs e)
+    {
+        if (EndTabDrag(sender, e)) { e.Handled = true; return; } // the press was a drag onto the page
+        if (((FrameworkElement)sender).DataContext is Tab { Closing: false } t) Activate(t);
+    }
+
+    // masked edge only where needed: a title that overflows fades out; others keep crisp ClearType text
+    void FitTitleMask(object sender, SizeChangedEventArgs e)
+    {
+        var tb = sender as TextBlock ?? (TextBlock)((Grid)sender).Children[0];
+        var box = (Grid)tb.Parent;
+        box.OpacityMask = tb.ActualWidth > box.ActualWidth + 0.5 ? (Brush)FindResource("TitleFade") : null;
+    }
+
+    void OnTabMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle) Close(((FrameworkElement)sender).DataContext as Tab);
+    }
+
+    void OnCloseClick(object sender, RoutedEventArgs e) => Close(((FrameworkElement)sender).DataContext as Tab);
+    void OnNewTabClick(object sender, RoutedEventArgs e) => OpenStart();
+    void OnSettingsClick(object sender, RoutedEventArgs e) => OpenSettings();
+
+    void OnTabMenu(object sender, ContextMenuEventArgs e)
+    {
+        var el = (FrameworkElement)sender;
+        if (el.DataContext is not Tab t || el.ContextMenu is not { } m) return;
+        m.Items.Clear();
+        // Hick's law: four everyday actions up front, the per-site switches one level down
+        Item(m, t.Pinned ? "Odepnij" : "Przypnij", () => TogglePin(t));
+        if (!t.IsStart) Item(m, "Duplikuj", () => Open(t.Url, t.Private, t.Tor), Commands.KeyOf("duplicate"));
+        // bookmarks: never for private or Tor tabs (they leave no trace)
+        if (!t.IsStart && !t.Private)
+        {
+            if (Znatch.Bookmarks.Contains(t.Url))
+                Item(m, "Usuń z zakładek", () => { Znatch.Bookmarks.Remove(t.Url); ShowToast("\uE735", "Usunięto z zakładek"); if (StartPage.IsVisible) UpdateStart(); });
+            else
+                Item(m, "Dodaj do zakładek", () => { Znatch.Bookmarks.Add([new(t.Title, t.Url)]); ShowToast("\uE735", "Dodano do zakładek"); });
+        }
+        if (S.Spaces.Count > 1 && !t.Private)
+        {
+            var move = new MenuItem { Header = "Przenieś do przestrzeni" };
+            foreach (var sp in S.Spaces.Where(x => x.Id != t.Space)) Item(move, sp.Name, () => MoveToSpace(t, sp));
+            m.Items.Add(move);
+        }
+        if (_active is { IsStart: false } && !t.IsShown && !t.IsStart)
+            Item(m, "Otwórz obok (podziel widok, do 4 stron)", () => AddPane(t));
+        if (t.Host.Length > 0 && !t.Private) // a private tab leaves no trace, not even in settings
+        {
+            var site = new MenuItem { Header = $"Ta strona ({t.Host})" };
+            Item(site, "Blokuj reklamy", () =>
+            {
+                Flip(S.AdBlockOff, t.Host);
+                t.View?.CoreWebView2?.Reload();
+                ShowToast("", S.AdBlockOff.Contains(t.Host) ? $"Reklamy na {t.Host} odblokowane" : $"Blokuję reklamy na {t.Host}");
+            }, check: !S.AdBlockOff.Contains(t.Host));
+            Item(site, "Blokuj śledzenie", () => { Flip(S.TrackingOff, t.Host); t.View?.CoreWebView2?.Reload(); }, check: !S.TrackingOff.Contains(t.Host));
+            Item(site, "Nie usypiaj", () => Flip(S.AwakeHosts, t.Host), check: S.AwakeHosts.Contains(t.Host));
+            if (S.Hidden.ContainsKey(t.Host)) Item(site, "Pokaż ukryte elementy", () => ShowHidden(t), Commands.KeyOf("hidden"));
+            if (t.Blocked > 0) site.Items.Add(new MenuItem { Header = $"Zablokowano: {t.Blocked}", IsEnabled = false });
+            m.Items.Add(site);
+        }
+        m.Items.Add(new Separator());
+        Item(m, "Zamknij", () => Close(t), Commands.KeyOf("close"));
+    }
+
+    void TogglePin(Tab t)
+    {
+        t.Pinned = !t.Pinned;
+        ShowToast("", t.Pinned ? "Przypięto kartę" : "Odpięto kartę");
+    }
+
+    static void Item(ItemsControl m, string header, Action a, string? gesture = null, bool? check = null)
+    {
+        var mi = new MenuItem { Header = header, InputGestureText = gesture ?? "" };
+        if (check is bool c) { mi.IsCheckable = true; mi.IsChecked = c; }
+        mi.Click += (_, _) => a();
+        m.Items.Add(mi);
+    }
+
+    static void Flip(HashSet<string> set, string host)
+    {
+        if (!set.Remove(host)) set.Add(host);
+        S.Save();
+    }
+
+    void OpenSettings(string? page = null)
+    {
+        Suggest.IsOpen = false;
+        new SettingsWindow(this, OnSettingsChanged, page).ShowDialog();
+    }
+
+    string? _layoutKey, _lastEngine;
+
+    // Applies only what actually changed. Re-applying everything on each switch restyled the whole
+    // window (theme), relaid the tabs and replayed the start screen: that was the jumping UI.
+    // hints show your keys, also after you remap them in Settings → Skróty
+    void UpdateTips()
+    {
+        static string Tip(string label, string id) => Commands.KeyOf(id) is { Length: > 0 } k ? $"{label} ({k})" : label;
+        LayoutBtn.ToolTip = S.TopTabs ? Tip("Karty po lewej", "layout")
+            : (S.IconsOnly ? "Pokaż nazwy kart" : "Same loga") + $" · prawy klik: karty u góry ({Commands.KeyOf("layout")})";
+        NewTabRow.ToolTip = Tip("Nowa karta", "new-tab");
+        SettingsBtn.ToolTip = Tip("Ustawienia", "settings");
+        ExtBtn.ToolTip = "Rozszerzenia";
+        PanelCloseBtn.ToolTip = Tip("Zamknij panel", "panel");
+        Resources["CloseTip"] = Tip("Zamknij", "close");
+    }
+
+    void OnSettingsChanged()
+    {
+        UpdateTips();
+        UpdateShield();
+        bool theme = App.ApplyTheme();
+        if (theme) Logos.ForgetThemeMarks(); // near-black brand marks follow the new text colour
+        var layout = LayoutKey();
+        if (layout != _layoutKey) ApplyLayout();
+        foreach (var t in _tabs)
+        {
+            if (t.View is not { } v) continue;
+            if (theme) { v.DefaultBackgroundColor = CardColor(); t.Icon = Themed(t.RawIcon); }
+            if (v.CoreWebView2 is { } c) ApplyProfile(t, c); // adblock / tracker level may have changed
+        }
+        if (theme)
+            foreach (var (_, p) in _panelViews)
+            {
+                p.View.DefaultBackgroundColor = CardColor();
+                if (p.View.CoreWebView2 is { } c) c.Profile.PreferredColorScheme = App.Scheme;
+            }
+        BuildRail();
+        bool engine = S.Engine != _lastEngine;
+        if (engine) { _lastEngine = S.Engine; _startEngine = S.Engine; } // a new default engine reaches the start screen
+        if (StartPage.IsVisible) UpdateStart(); // its sections follow the customization switches
+    }
+
+    string LayoutKey() => string.Join("|", S.TopTabs, S.Folded, S.RailVisible, S.Compact, S.ShowBrand, S.ShowLayoutButton, S.ShowNewTabRow, S.IconsOnly, S.ShowSpaces);
+
+    // ---------- address field ----------
+
+    void BeginInput(Mode m)
+    {
+        _mode = m;
+        _editing = true;
+        UpdateStrip();
+        if (!_staged) { _staged = true; Stage(true); }
+        Address.Text = m == Mode.Normal ? _active?.Url ?? "" : "";
+        SetHint(m switch
+        {
+            Mode.NewTab => "Nowa karta — szukaj lub wpisz adres",
+            Mode.NewPrivate => "Nowa karta prywatna",
+            Mode.FindTab => "Przejdź do karty…",
+            Mode.History => "Szukaj w historii…",
+            _ => "Szukaj lub wpisz adres",
+        });
+        UpdateSuggestions();
+        // the strip may have just been unfolded: focus after layout
+        Dispatcher.InvokeAsync(() => { Address.Focus(); Address.SelectAll(); }, DispatcherPriority.Input);
+    }
+
+    void EndInput()
+    {
+        _mode = Mode.Normal;
+        _editing = false;
+        Suggest.IsOpen = false;
+        SetHint("Szukaj lub wpisz adres");
+        UpdateStrip();
+        if (_staged) { _staged = false; Stage(false); }
+    }
+
+    bool _staged, _userFull;
+
+    void UpdateSuggestions()
+    {
+        if (!_editing) { Suggest.IsOpen = false; return; }
+        var q = Address.Text.Trim();
+        List<Suggestion> items = _mode switch
+        {
+            Mode.FindTab => [.. Ordered().Where(t => Hit(t, q)).Select(t => new Suggestion(t.Title, t.Url, t, null))],
+            Mode.History => [.. History.Recent(q).Take(7).Select(v => new Suggestion(v.Title, v.Url, null, v.Url))],
+            _ when q.Length == 0 || q == _active?.Url => [],
+            _ => [.. Ordered().Where(t => t != _active && Hit(t, q)).Take(3).Select(t => new Suggestion("Przejdź do karty: " + t.Title, t.Url, t, null)),
+                  .. History.Match(q).Select(v => new Suggestion(v.Title, v.Url, null, v.Url))],
+        };
+        if (_mode is Mode.Normal or Mode.NewTab or Mode.NewPrivate && Omnibox.Site(q) is { } site)
+            items.Insert(0, new Suggestion($"Szukaj w {site.Name}: {site.Query}", site.Url, null, site.Url));
+        if (_mode != Mode.FindTab && items.Count > 7) items = items[..7]; // Miller: one glanceable chunk
+        SuggestList.ItemsSource = items;
+        SuggestList.SelectedIndex = _mode is Mode.FindTab or Mode.History && items.Count > 0 ? 0 : -1;
+        double room = ActualWidth - AddressBox.TranslatePoint(new Point(), this).X; // space right of the field
+        Suggest.Width = Math.Max(AddressBox.ActualWidth + 24, Math.Min(464, room + 14));
+        Suggest.IsOpen = items.Count > 0;
+    }
+
+    static bool Hit(Tab t, string q) =>
+        t.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || t.Url.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+    void Commit(Suggestion? pick)
+    {
+        var mode = _mode;
+        var text = Address.Text;
+        EndInput();
+        if (pick?.Tab is { } tab) { Activate(tab); return; }
+        var url = pick?.Url ?? (mode == Mode.FindTab ? null : Omnibox.Resolve(text));
+        if (url == null) return;
+        if (mode is Mode.NewTab or Mode.NewPrivate || _active == null) Open(url, mode == Mode.NewPrivate);
+        else { Go(_active, url); _active.View?.Focus(); }
+    }
+
+    void OnAddressChanged(object sender, TextChangedEventArgs e)
+    {
+        Hint.Visibility = Address.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        UpdateSuggestions();
+    }
+
+    void OnAddressGotFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        _editing = true;
+        UpdateStrip();
+        if (!_staged) { _staged = true; Stage(true); }
+    }
+
+    void OnAddressLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        EndInput();
+        Address.Text = _active?.Url ?? "";
+    }
+
+    void OnSuggestClick(object sender, MouseButtonEventArgs e)
+    {
+        Commit(((FrameworkElement)sender).DataContext as Suggestion);
+        e.Handled = true;
+    }
+
+    void OnDeactivated(object? sender, EventArgs e)
+    {
+        Suggest.IsOpen = false;
+        Toast.IsOpen = false; // popups are their own windows: don't leave them floating over other apps
+        HideAsk();
+        HideStoreBar();
+        _keyPoll.Stop();
+        ShowNumbers(false);
+    }
+
+    void OnAddressKey(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                Commit(SuggestList.SelectedItem as Suggestion);
+                break;
+            case Key.Escape:
+                EndInput();
+                Address.Text = _active?.Url ?? "";
+                if (_active?.View is { } v) v.Focus(); else Keyboard.ClearFocus();
+                break;
+            case Key.Down when Suggest.IsOpen:
+                SuggestList.SelectedIndex = Math.Min(SuggestList.SelectedIndex + 1, SuggestList.Items.Count - 1);
+                SuggestList.ScrollIntoView(SuggestList.SelectedItem);
+                break;
+            case Key.Up when Suggest.IsOpen:
+                SuggestList.SelectedIndex = Math.Max(SuggestList.SelectedIndex - 1, -1);
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    // ---------- shortcuts (Search's ⌘ = Ctrl here) ----------
+
+    // read the real keyboard: modifier state isn't tracked by WPF while a page (another process) has focus
+    static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    // what each command does; true = handled (false lets the page have the key)
+    Dictionary<string, Func<bool>>? _actions;
+    static Func<bool> Do(Action a) => () => { a(); return true; };
+
+    Dictionary<string, Func<bool>> Actions() => new()
+    {
+        ["address"] = Do(() => BeginInput(Mode.Normal)),
+        ["back"] = Do(() => { if (Core?.CanGoBack == true) Core.GoBack(); }),
+        ["forward"] = Do(() => { if (Core?.CanGoForward == true) Core.GoForward(); }),
+        ["history"] = Do(() => BeginInput(Mode.History)),
+        ["tab-history"] = Do(ShowTabHistory),
+        ["downloads"] = Do(() => Core?.OpenDefaultDownloadDialog()),
+        ["paste-go"] = Do(PasteAndGo),
+        ["copy-url"] = Do(() => { if (_active != null && TryClipboard(() => Clipboard.SetText(_active.Url))) ShowToast("\uE8C8", "Skopiowano adres"); }),
+        ["hard-reload"] = Do(() => Cdp("Page.reload", new { ignoreCache = true })),
+        ["new-tab"] = Do(() => OpenStart()),
+        ["private"] = Do(() => OpenStart(priv: true)),
+        ["tor"] = Do(() => OpenStart(tor: true)),
+        ["close"] = Do(() => Close(_active)),
+        ["reopen"] = Do(Reopen),
+        ["duplicate"] = Do(() => { if (_active is { IsStart: false }) Open(_active.Url, _active.Private, _active.Tor); }),
+        ["find-tab"] = Do(() => BeginInput(Mode.FindTab)),
+        ["next-tab"] = Do(() => Cycle(1)),
+        ["prev-tab"] = Do(() => Cycle(-1)),
+        ["move-left"] = Do(() => MoveTab(-1)),
+        ["move-right"] = Do(() => MoveTab(1)),
+        ["next-space"] = Do(() => SwitchSpace(1)),
+        ["prev-space"] = Do(() => SwitchSpace(-1)),
+        ["layout"] = Do(ToggleLayout),
+        ["sidebar"] = Do(() => { if (!S.TopTabs) ToggleIconsOnly(); }),
+        ["fold"] = Do(() => { S.Folded = !S.Folded; S.Save(); UpdateStrip(); _layoutKey = LayoutKey(); }),
+        ["panel"] = Do(TogglePanel),
+        ["split"] = Do(ToggleSplit),
+        ["split-next"] = Do(() => FocusPane(1)),
+        ["split-prev"] = Do(() => FocusPane(-1)),
+        ["fullscreen"] = Do(() =>
+        {
+            _userFull = !_full;
+            SetFullscreen(_userFull);
+            if (!_userFull) Run("document.fullscreenElement && document.exitFullscreen()");
+        }),
+        ["settings"] = Do(() => OpenSettings()),
+        ["ask"] = Do(AskAboutCurrent),
+        ["shield"] = Do(OpenShield),
+        ["reader"] = Do(() => Run(Scripts.Reader)),
+        ["dark"] = Do(ToggleDark),
+        ["capture"] = Do(StartCapture),
+        // PiP needs a user gesture, which ExecuteScript doesn't give; CDP can
+        ["pip"] = Do(() => Cdp("Runtime.evaluate", new { expression = Scripts.Pip, userGesture = true, awaitPromise = true })),
+        ["hide"] = Do(() => { if (_active != null) { _active.Picking = true; _active.PickingAt = DateTime.Now; Run(Scripts.Picker); } }),
+        ["hidden"] = Do(() => ShowHiddenList(_active)),
+        ["undo-hide"] = UndoHide, // only right after hiding; otherwise Ctrl+Z is the page's undo
+    };
+
+    void OnKey(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        bool ctrl = Down(0x11), shift = Down(0x10), leftAlt = Down(0xA4), altGr = Down(0xA5);
+        if (altGr) return; // AltGr (ą, ł, ń… on Polish keyboards) arrives as Ctrl+Alt
+        // Ctrl+1…9 jump to a tab, like every browser (9 = last); not remappable
+        if ((ctrl ^ leftAlt) && !shift && key is >= Key.D1 and <= Key.D9) { Nth(key - Key.D1); e.Handled = true; return; } // Ctrl or Alt
+        if (Commands.Gesture(key, ctrl, shift, leftAlt) is not { } gesture || Commands.Find(gesture) is not { } cmd) return;
+        _actions ??= Actions();
+        if (_actions.TryGetValue(cmd.Id, out var run) && run()) e.Handled = true;
+    }
+
+    void PasteAndGo()
+    {
+        string text = "";
+        TryClipboard(() => text = Clipboard.GetText());
+        if (Omnibox.Resolve(text) is not { } url) { ShowToast("", "Schowek jest pusty", shake: true); return; }
+        if (_active == null) Open(url); else Go(_active, url);
+    }
+
+    static bool TryClipboard(Action a)
+    {
+        try { a(); return true; }
+        catch (COMException) { return false; } // clipboard held by another app; the user can retry
+    }
+}

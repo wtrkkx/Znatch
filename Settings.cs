@@ -1,0 +1,154 @@
+﻿using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Znatch;
+
+// Small JSON files in %LOCALAPPDATA%\Znatch. Writes are atomic so a crash can't corrupt them.
+public static class Store
+{
+    // ZNATCH_DATA points tests at a throwaway profile
+    public static readonly string Dir = Environment.GetEnvironmentVariable("ZNATCH_DATA") ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Znatch");
+
+    public static T Load<T>(string name, T fallback)
+    {
+        var p = Path.Combine(Dir, name);
+        try { return JsonSerializer.Deserialize<T>(File.ReadAllText(p)) ?? fallback; }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return fallback; }
+        catch (JsonException) { File.Move(p, p + ".bak", true); return fallback; } // keep the broken file, start clean
+    }
+
+    public static void Save<T>(string name, T value)
+    {
+        Directory.CreateDirectory(Dir);
+        var p = Path.Combine(Dir, name);
+        File.WriteAllText(p + ".tmp", JsonSerializer.Serialize(value));
+        File.Move(p + ".tmp", p, true);
+    }
+}
+
+// A search engine: picked from the start screen's dropdown list, like Firefox's search engine menu.
+public record EngineDef(string Name, string Prefix, string Icon, bool Private, string Note = "")
+{
+    [JsonIgnore] public System.Windows.Media.ImageSource? Logo => Logos.For(Icon);
+    [JsonIgnore] public string Group => Private ? "Prywatne" : "Popularne";
+}
+
+// A side panel (Opera GX style): any site docked next to the page. Custom ones get the site's favicon once visited.
+public record PanelDef(string Name, string Url, string Mono, string Group, string Icon = "")
+{
+    [JsonIgnore] public System.Windows.Media.ImageSource? Logo =>
+        Logos.For(Icon)
+        ?? (Uri.TryCreate(Url, UriKind.Absolute, out var u) ? Logos.Site(u.Host.StartsWith("www.") ? u.Host[4..] : u.Host) : null);
+}
+
+// A space: its own set of tabs. Fresh = its own browser profile (separate logins and cookies).
+public record SpaceDef(string Id, string Name, string Glyph, bool Fresh);
+
+public sealed class Settings
+{
+    public bool TopTabs { get; set; }
+    public bool Folded { get; set; }
+    public string Theme { get; set; } = "system"; // key of App.Themes
+    public string Engine { get; set; } = "DuckDuckGo";
+    public bool AdBlock { get; set; } = true;
+    public HashSet<string> AdBlockOff { get; set; } = [];
+    // anti-tracking: tracker lists, tracking tags stripped from links, "do not track / sell" signals
+    public bool AntiTracking { get; set; } = true;
+    public HashSet<string> TrackingOff { get; set; } = [];
+
+    // Chrome extensions: the engine's id → the folder Znatch unpacked it into
+    public Dictionary<string, string> ExtensionFolders { get; set; } = [];
+    public HashSet<string> AwakeHosts { get; set; } = [];
+    public Dictionary<string, List<string>> Hidden { get; set; } = [];
+
+    // side panels: which built-ins are on the rail, plus the user's own sites
+    public List<string> Panels { get; set; } = ["ChatGPT", "Claude", "Perplexity", "Discord", "WhatsApp", "Spotify"];
+    public List<PanelDef> CustomPanels { get; set; } = [];
+    public double PanelWidth { get; set; } = 420;
+    public bool RailVisible { get; set; } = true;
+
+    // Tor: SOCKS port of a running Tor (Tor Browser 9150, tor service 9050); 0 = find it
+    public int TorPort { get; set; }
+
+    // first run: the welcome screen shows once, then never again
+    public bool Onboarded { get; set; }
+
+    // full customization (like Firefox's "Customize"): every piece of chrome can be switched off
+    public bool Compact { get; set; }
+    public bool ShowBrand { get; set; } = true;
+    public bool ShowLayoutButton { get; set; } = true;
+    public bool ShowNewTabRow { get; set; } = true;
+    public bool StartShowLogo { get; set; } = true;
+    public bool StartShowModes { get; set; } = true;
+    public bool StartShowTopSites { get; set; } = true;
+    public bool StartShowBookmarks { get; set; } = true;
+    public bool IconsOnly { get; set; } // tabs on the left as icons only
+
+    // "Zapytaj …": how often each AI was opened (the most used one gets asked), and the bubble on selected text
+    public Dictionary<string, int> AiUses { get; set; } = [];
+    public bool AskBubble { get; set; } = true;
+    public bool AskOverlay { get; set; } = true; // answers in the Siri-style card; off = in the side panel
+
+    // sites shown dark by Znatch (Ctrl+Shift+D), for sites without a dark mode of their own
+    public HashSet<string> DarkSites { get; set; } = [];
+
+    // your own keys for commands (Settings → Skróty); a command not listed here uses its defaults
+    public Dictionary<string, List<string>> Keys { get; set; } = [];
+
+    // spaces (Search / Arc style); the first one can't be removed
+    public List<SpaceDef> Spaces { get; set; } = [new("main", "Główna", "\uE80F", false)];
+    public string Space { get; set; } = "main";
+    public bool ShowSpaces { get; set; } = true;
+
+    public static readonly Settings Current = Store.Load("settings.json", new Settings());
+    public void Save() => Store.Save("settings.json", this);
+
+    // like Firefox / Waterfox: general engines and privacy-first ones
+    public static readonly List<EngineDef> Engines =
+    [
+        new("DuckDuckGo", "https://duckduckgo.com/?q=", "duckduckgo", true, "bez śledzenia"),
+        new("Google", "https://www.google.com/search?q=", "google", false),
+        new("Bing", "https://www.bing.com/search?q=", "bing", false),
+        new("Ecosia", "https://www.ecosia.org/search?q=", "ecosia", false),
+        new("Wikipedia (PL)", "https://pl.wikipedia.org/w/index.php?search=", "wikipedia", false),
+        new("Brave Search", "https://search.brave.com/search?q=", "brave", true, "własny indeks"),
+        new("Startpage", "https://www.startpage.com/do/search?q=", "startpage", true, "wyniki Google bez śledzenia"),
+        new("Qwant", "https://www.qwant.com/?q=", "qwant", true, "europejska"),
+        new("Mojeek", "https://www.mojeek.com/search?q=", "mojeek", true, "niezależny indeks"),
+        new("MetaGer", "https://metager.org/meta/meta.ger3?eingabe=", "metager", true, "niemiecka, non-profit"),
+        new("Swisscows", "https://swisscows.com/en/web?query=", "swisscows", true, "szwajcarska"),
+    ];
+
+    // used for searches in Tor tabs: DuckDuckGo's onion service
+    public const string TorSearch = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=";
+
+    public static EngineDef EngineByName(string name) => Engines.FirstOrDefault(e => e.Name == name) ?? Engines[0];
+
+    [JsonIgnore] public string SearchPrefix => EngineByName(Engine).Prefix;
+
+    public static readonly List<PanelDef> BuiltinPanels =
+    [
+        new("ChatGPT", "https://chatgpt.com/", "C", "AI", "chatgpt"),
+        new("Claude", "https://claude.ai/", "Cl", "AI", "claude"),
+        new("Gemini", "https://gemini.google.com/", "Ge", "AI", "gemini"),
+        new("Perplexity", "https://www.perplexity.ai/", "P", "AI", "perplexity"),
+        new("Copilot", "https://copilot.microsoft.com/", "Co", "AI", "copilot"),
+        new("Grok", "https://grok.com/", "Gr", "AI", "grok"),
+        new("DeepSeek", "https://chat.deepseek.com/", "DS", "AI", "deepseek"),
+        new("Le Chat", "https://chat.mistral.ai/chat", "LC", "AI", "mistral"),
+        new("Discord", "https://discord.com/app", "Di", "Komunikatory", "discord"),
+        new("WhatsApp", "https://web.whatsapp.com/", "Wa", "Komunikatory", "whatsapp"),
+        new("Messenger", "https://www.messenger.com/", "Me", "Komunikatory", "messenger"),
+        new("Telegram", "https://web.telegram.org/", "T", "Komunikatory", "telegram"),
+        new("Spotify", "https://open.spotify.com/", "Sp", "Muzyka", "spotify"),
+        new("YouTube Music", "https://music.youtube.com/", "YT", "Muzyka", "youtubemusic"),
+        new("Apple Music", "https://music.apple.com/", "AM", "Muzyka", "applemusic"),
+        new("Twitch", "https://www.twitch.tv/", "Tw", "Wideo", "twitch"),
+    ];
+
+    [JsonIgnore]
+    public IEnumerable<PanelDef> ActivePanels =>
+        BuiltinPanels.Where(p => Panels.Contains(p.Name)).Concat(CustomPanels);
+}

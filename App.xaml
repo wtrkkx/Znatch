@@ -1,0 +1,481 @@
+﻿<Application x:Class="Znatch.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Znatch"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <!-- the Znatch mark: the same mirrored Z as the Snatch logo, one round stroke -->
+        <Geometry x:Key="ZLogo">M50,13 H14 L50,51 H14</Geometry>
+        <!-- floating cards: a quiet square icon button (close) and a soft pill (actions) -->
+        <Style x:Key="CardIcon" TargetType="Button">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" CornerRadius="9" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="RenderTransform">
+                                    <Setter.Value><ScaleTransform ScaleX="0.92" ScaleY="0.92" /></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Pill" TargetType="Button">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" CornerRadius="9" Padding="12,7" Background="{DynamicResource ZField}"
+                                BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZActive}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="RenderTransform">
+                                    <Setter.Value><ScaleTransform ScaleX="0.96" ScaleY="0.96" /></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- headings: a calligraphic face that ships with Windows (Gabriola), Segoe Script if it's missing.
+             Gabriola draws small for its size and has one weight, so headings are larger and regular. -->
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Gabriola, Segoe Script, Segoe UI" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Typography.StandardLigatures" Value="True" />
+            <Setter Property="Typography.ContextualAlternates" Value="True" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        </Style>
+        <!-- shared by the main window, Settings and the link preview -->
+        <BackEase x:Key="Settle" EasingMode="EaseOut" Amplitude="0.6" />
+
+        <!-- visible keyboard focus: a rounded ring in the accent -->
+        <Style x:Key="Focus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource ZAccent}" Margin="-3" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- rounded-square button with a press squash -->
+        <Style x:Key="Btn" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" CornerRadius="10" Padding="14,8" Background="{DynamicResource ZField}"
+                                BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform><ScaleTransform x:Name="S" /></Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZActive}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="0.95" Duration="0:0:0.07" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="0.92" Duration="0:0:0.07" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.26" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- shared by Settings and the welcome screen -->
+        <CubicEase x:Key="Out" EasingMode="EaseOut" />
+        <SineEase x:Key="InOut" EasingMode="EaseInOut" />
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <ControlTemplate x:Key="PlainList" TargetType="ListBox">
+            <ItemsPresenter />
+        </ControlTemplate>
+
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Margin" Value="4,18,0,8" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Background" Value="{DynamicResource ZField}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ZEdge}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="16,14" />
+        </Style>
+        <Style x:Key="Muted" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <!-- logo on a light rounded square, so dark logos stay visible on dark themes -->
+        <Style x:Key="LogoBox" TargetType="Border">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+
+        <Style x:Key="Close" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="B" CornerRadius="10" Margin="3" Background="Transparent" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- switch: rounded-square track, the knob slides and overshoots a touch -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <DockPanel Background="Transparent">
+                            <Grid DockPanel.Dock="Right" Width="42" Height="25" Margin="12,0,0,0">
+                                <Border x:Name="Track" CornerRadius="8" Background="{DynamicResource ZActive}"
+                                        BorderBrush="{DynamicResource ZStroke}" BorderThickness="1" />
+                                <Border x:Name="Knob" Width="19" Height="19" CornerRadius="6" HorizontalAlignment="Left" Margin="3,0,0,0"
+                                        Background="{DynamicResource ZText}">
+                                    <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource ZAccent}" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="Transparent" />
+                                <Setter TargetName="Knob" Property="Background" Value="{DynamicResource ZOnAccent}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Knob" To="17" Duration="0:0:0.26"
+                                                             Storyboard.TargetProperty="RenderTransform.(TranslateTransform.X)" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Knob" To="0" Duration="0:0:0.26"
+                                                             Storyboard.TargetProperty="RenderTransform.(TranslateTransform.X)" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- segmented choice (Po lewej | Na górze) -->
+        <Style x:Key="Seg" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="B" CornerRadius="9" Padding="16,6" Background="Transparent">
+                            <ContentPresenter x:Name="C" Opacity="0.7" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="C" Property="Opacity" Value="1" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZActive}" />
+                                <Setter TargetName="C" Property="Opacity" Value="1" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- theme tile: preview of the background and the accent -->
+        <Style x:Key="ThemeTile" TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Value.Name}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <StackPanel Width="92" RenderTransformOrigin="0.5,0.5">
+                            <StackPanel.RenderTransform><ScaleTransform x:Name="S" /></StackPanel.RenderTransform>
+                            <Grid Height="56">
+                                <Border x:Name="Ring" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" />
+                                <Border CornerRadius="12" Margin="3" BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
+                                    <Border.Background><SolidColorBrush Color="{Binding Value.Bg}" /></Border.Background>
+                                    <Grid Margin="9">
+                                        <Border Width="40" Height="5" CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Top" Opacity="0.35">
+                                            <Border.Background><SolidColorBrush Color="{Binding Value.Accent}" /></Border.Background>
+                                        </Border>
+                                        <Border Width="32" Height="10" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                Background="{Binding Value.Swatch}" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <TextBlock Text="{Binding Value.Name}" FontSize="12" Margin="4,5,0,0" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource ZStrokeStrong}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1.04" Duration="0:0:0.2" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1.04" Duration="0:0:0.2" EasingFunction="{StaticResource Settle}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.16" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource ZAccent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- search engine row: real logo, name, note -->
+        <Style x:Key="EngineRow" TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="B" CornerRadius="10" Padding="10,7" Margin="0,1" Background="Transparent">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Left" Style="{StaticResource LogoBox}">
+                                    <Image Source="{Binding Logo}" Margin="5" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+                                <TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="{StaticResource Icons}"
+                                           Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Opacity="0" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Note}" FontSize="11.5" Foreground="{DynamicResource ZMuted}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZTint}" />
+                                <Setter TargetName="Check" Property="Opacity" Value="1" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- a customization switch (Settings → Dostosuj, welcome screen); windows catch its Click to save -->
+        <DataTemplate x:Key="OptionTemplate" DataType="{x:Type local:CustomOption}">
+            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Label}" />
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource Muted}" />
+                </StackPanel>
+            </CheckBox>
+        </DataTemplate>
+
+        <!-- another browser found on this computer, with its own "bring it over" button -->
+        <DataTemplate x:Key="ImportTemplate" DataType="{x:Type local:ImportRow}">
+            <DockPanel Margin="0,5">
+                <Button DockPanel.Dock="Right" Content="{Binding Action}" Style="{StaticResource Btn}" IsEnabled="{Binding CanImport}"
+                        AutomationProperties.Name="{Binding Name}" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" />
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+
+        <!-- Menus (tabs, pages, history…): one Znatch look instead of the system's grey one.
+             They open like macOS menus: a short ease-in-out fade and settle from the corner they grow out of. -->
+        <CubicEase x:Key="MenuEase" EasingMode="EaseInOut" />
+        <Style TargetType="ContextMenu">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="HasDropShadow" Value="False" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border x:Name="Card" Margin="10,6,12,14" Padding="5" MinWidth="210" CornerRadius="12"
+                                Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
+                                RenderTransformOrigin="0,0">
+                            <Border.RenderTransform><ScaleTransform /></Border.RenderTransform>
+                            <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.32" /></Border.Effect>
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsOpen" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Card" Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.18" EasingFunction="{StaticResource MenuEase}" />
+                                            <DoubleAnimation Storyboard.TargetName="Card" Storyboard.TargetProperty="RenderTransform.ScaleX" From="0.94" To="1" Duration="0:0:0.24" EasingFunction="{StaticResource MenuEase}" />
+                                            <DoubleAnimation Storyboard.TargetName="Card" Storyboard.TargetProperty="RenderTransform.ScaleY" From="0.94" To="1" Duration="0:0:0.24" EasingFunction="{StaticResource MenuEase}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Margin="10,4" Background="{DynamicResource ZStroke}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="MenuItem">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid>
+                            <Border x:Name="Row" CornerRadius="8" Padding="10,7,12,7" Background="Transparent">
+                                <DockPanel>
+                                    <TextBlock x:Name="Tick" DockPanel.Dock="Left" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="11" Width="20" VerticalAlignment="Center" Visibility="Collapsed"
+                                               Foreground="{DynamicResource ZAccent}" />
+                                    <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="9" Margin="16,0,0,0" VerticalAlignment="Center" Opacity="0.6" Visibility="Collapsed" />
+                                    <TextBlock x:Name="Keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Margin="28,0,0,0"
+                                               FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ZMuted}" />
+                                    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+                            <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-6" VerticalOffset="-12" AllowsTransparency="True"
+                                   Focusable="False" PopupAnimation="None"
+                                   IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                                <Border Margin="10,6,12,14" Padding="5" MinWidth="190" CornerRadius="12"
+                                        Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
+                                        TextElement.FontFamily="Segoe UI Variable Text, Segoe UI" TextElement.FontSize="13">
+                                    <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.32" /></Border.Effect>
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource ZHover}" />
+                            </Trigger>
+                            <Trigger Property="IsCheckable" Value="True">
+                                <Setter TargetName="Tick" Property="Visibility" Value="Hidden" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="Role" Value="SubmenuHeader">
+                                <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Keys" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Application.Resources>
+</Application>
