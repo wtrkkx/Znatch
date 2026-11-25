@@ -108,7 +108,10 @@ public partial class MainWindow : Window
                 if (IsSplit) _ = Refresh();
             }
         }
-        else { Tab.CurrentSpace = _space; RefreshTabViews(); OpenStart(); } // a fresh start: the start screen, ready to type
+        else if (!HasUrlArgs()) { Tab.CurrentSpace = _space; RefreshTabViews(); OpenStart(); } // a fresh start: the start screen, ready to type
+        else { Tab.CurrentSpace = _space; RefreshTabViews(); }
+        // command line: "Znatch.exe https://a.pl https://b.pl" opens each as a tab (also used by tools/bench-ram.ps1)
+        foreach (var url in UrlArgs()) Open(url);
         BuildSpaceBar();
         BuildRail();
         _sleeper.Start();
@@ -117,6 +120,10 @@ public partial class MainWindow : Window
         if (!S.Onboarded)
             Dispatcher.InvokeAsync(() => new WelcomeWindow(this, OnSettingsChanged).ShowDialog(), DispatcherPriority.ApplicationIdle);
     }
+
+    static IEnumerable<string> UrlArgs() => Environment.GetCommandLineArgs().Skip(1)
+        .Where(a => Uri.TryCreate(a, UriKind.Absolute, out var u) && u.Scheme is "http" or "https");
+    static bool HasUrlArgs() => UrlArgs().Any();
 
     void OnClosing(object? sender, CancelEventArgs e)
     {

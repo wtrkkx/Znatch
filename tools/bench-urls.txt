@@ -1,0 +1,10 @@
+https://en.wikipedia.org/wiki/Web_browser
+https://github.com/microsoft/WebView2Feedback
+https://www.youtube.com/
+https://news.ycombinator.com/
+https://www.bbc.com/news
+https://stackoverflow.com/questions
+https://developer.mozilla.org/en-US/docs/Web/JavaScript
+https://www.theverge.com/
+https://www.onet.pl/
+https://www.reddit.com/r/programming/
