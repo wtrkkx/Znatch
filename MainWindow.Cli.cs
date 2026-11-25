@@ -17,6 +17,44 @@ public static class Cli
     public static string Pipe => $"Znatch-cli-{Environment.UserName}-{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
 
     [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
+    // what Windows hands the default browser: a web address, or an .html/.pdf/.svg file; null for anything else
+    public static readonly string[] Files = [".htm", ".html", ".xhtml", ".shtml", ".pdf", ".svg"];
+    public static string? Target(string arg)
+    {
+        if (Uri.TryCreate(arg, UriKind.Absolute, out var u))
+        {
+            if (u.Scheme is "http" or "https") return u.AbsoluteUri;
+            if (!u.IsFile) return null;
+            arg = u.LocalPath;
+        }
+        return Path.IsPathFullyQualified(arg) && Files.Contains(Path.GetExtension(arg).ToLowerInvariant()) && File.Exists(arg)
+            ? new Uri(arg).AbsoluteUri : null;
+    }
+
+    // a link clicked anywhere in Windows opens as a tab of the Znatch that's already running; false = none runs
+    public static bool TrySend(IReadOnlyList<string> targets)
+    {
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", Pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            pipe.Connect(400);
+            AllowSetForegroundWindow(-1); // the running Znatch may come to the front
+            var w = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
+            var r = new StreamReader(pipe, leaveOpen: true);
+            w.WriteLine("open " + string.Join(" ", targets));
+            return r.ReadToEnd().StartsWith("otwarto");
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException) { return false; }
+    }
+
+    [System.Diagnostics.Conditional("DEBUG")]
+    public static void SelfCheck()
+    {
+        System.Diagnostics.Debug.Assert(Target("https://a.pl/x?q=1") == "https://a.pl/x?q=1" && Target("ftp://a.pl/") == null && Target("javascript:alert(1)") == null, "web addresses only");
+        System.Diagnostics.Debug.Assert(Target(@"C:\nie\ma\takiego.html") == null && Target(@"C:\Windows\notepad.exe") == null && Target("plik.html") == null, "existing page files only");
+    }
 
     // client side: returns the exit code (0 ok, 1 error, 2 Znatch isn't running)
     public static int Run(string[] args)
@@ -83,8 +121,11 @@ public partial class MainWindow
                 return string.Join("\n", _tabs.Where(t => !t.Private && !t.Closing).Select(t =>
                     $"{(t == _active ? "*" : " ")} {t.Id}  {SpaceById(t.Space)?.Name,-12} {t.Title}  {t.Url}"));
             case "open":
-                if (!Uri.TryCreate(arg, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return "błąd: podaj adres http(s)";
-                Open(u.AbsoluteUri);
+                // several addresses at once (Windows passes each whole; spaces inside are %20)
+                var targets = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Cli.Target).OfType<string>().ToList();
+                if (targets.Count == 0) return "błąd: podaj adres http(s) albo plik .html/.pdf";
+                foreach (var t in targets) Open(t);
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                 Activate();
                 return "otwarto";
             case "shot":

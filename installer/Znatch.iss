@@ -71,6 +71,32 @@ Type: filesandordirs; Name: "{app}\zh-Hant"
 Name: "{autoprograms}\Znatch"; Filename: "{app}\Znatch.exe"; IconFilename: "{app}\znatch-{#AppVersion}.ico"; AppUserModelID: "Znatch.Browser"; Comment: "Mała, szybka, cicha przeglądarka"
 Name: "{autodesktop}\Znatch"; Filename: "{app}\Znatch.exe"; IconFilename: "{app}\znatch-{#AppVersion}.ico"; AppUserModelID: "Znatch.Browser"; Tasks: desktopicon
 
+[Registry]
+; Znatch as a browser Windows can make the default (Settings, Apps, Default apps, Znatch)
+Root: HKA; Subkey: "Software\Classes\ZnatchURL"; ValueType: string; ValueData: "Znatch URL"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\ZnatchURL"; ValueName: "URL Protocol"; ValueType: string; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\DefaultIcon"; ValueType: string; ValueData: "{app}\Znatch.exe,0"
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\shell\open\command"; ValueType: string; ValueData: """{app}\Znatch.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML"; ValueType: string; ValueData: "Dokument Znatch"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\DefaultIcon"; ValueType: string; ValueData: "{app}\Znatch.exe,0"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\shell\open\command"; ValueType: string; ValueData: """{app}\Znatch.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch"; ValueType: string; ValueData: "Znatch"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\DefaultIcon"; ValueType: string; ValueData: "{app}\Znatch.exe,0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\shell\open\command"; ValueType: string; ValueData: """{app}\Znatch.exe"""
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities"; ValueName: "ApplicationName"; ValueType: string; ValueData: "Znatch"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities"; ValueName: "ApplicationDescription"; ValueType: string; ValueData: "Mała, szybka, cicha przeglądarka"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities"; ValueName: "ApplicationIcon"; ValueType: string; ValueData: "{app}\Znatch.exe,0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\StartMenu"; ValueName: "StartMenuInternet"; ValueType: string; ValueData: "Znatch"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\URLAssociations"; ValueName: "http"; ValueType: string; ValueData: "ZnatchURL"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\URLAssociations"; ValueName: "https"; ValueType: string; ValueData: "ZnatchURL"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".htm"; ValueType: string; ValueData: "ZnatchHTML"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".html"; ValueType: string; ValueData: "ZnatchHTML"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".xhtml"; ValueType: string; ValueData: "ZnatchHTML"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".shtml"; ValueType: string; ValueData: "ZnatchHTML"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".pdf"; ValueType: string; ValueData: "ZnatchHTML"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".svg"; ValueType: string; ValueData: "ZnatchHTML"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueName: "Znatch"; ValueType: string; ValueData: "Software\Clients\StartMenuInternet\Znatch\Capabilities"; Flags: uninsdeletevalue
+
 [Run]
 ; Windows caches taskbar and Start icons: refresh them so an updated logo shows at once
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait

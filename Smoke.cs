@@ -538,6 +538,24 @@ public partial class MainWindow
             var cliOut = await cli.StandardOutput.ReadToEndAsync();
             cli.WaitForExit(10000);
             Check($"Znatch.exe --cli tabs talks to the running Znatch (exit {cli.ExitCode})", cli.ExitCode == 0 && (cliOut.Contains(t.Id) || Process.GetProcessesByName("Znatch").Length > 1)); // another Znatch may answer first
+            // as the default browser: links and page files from Windows open as tabs, several at once
+            var htmlFile = System.IO.Path.Combine(Store.Dir, "strona.html");
+            System.IO.File.WriteAllText(htmlFile, "<title>Plik</title><h1>plik</h1>");
+            var fwdReply = await CliCommand($"open https://example.com/?fwd1 {new Uri(htmlFile).AbsoluteUri} javascript:alert(1)");
+            Check($"links and .html files from Windows open as tabs, nothing else ({fwdReply})", fwdReply == "otwarto"
+                  && _tabs.Any(x => x.Url.Contains("fwd1")) && _tabs.Any(x => x.Url.StartsWith("file:///") && x.Url.EndsWith("strona.html")) && !_tabs.Any(x => x.Url.StartsWith("javascript")));
+            if (Process.GetProcessesByName("Znatch").Length > 1)
+                log.Add("INFO a second Znatch is running (yours): the link from another process isn't tested, it could open in your browser");
+            else
+            {
+                var fwd = new ProcessStartInfo(Environment.ProcessPath!, "https://example.com/?fwd2") { UseShellExecute = false };
+                fwd.Environment["ZNATCH_DATA"] = Store.Dir;
+                var second = Process.Start(fwd)!;
+                bool ended = second.WaitForExit(15000);
+                await Until(() => _tabs.Any(x => x.Url.Contains("fwd2")), 5000);
+                Check("a link clicked in Windows goes to the running Znatch: no second window", ended && _tabs.Any(x => x.Url.Contains("fwd2")));
+            }
+            foreach (var x in _tabs.Where(x => x.Url.Contains("fwd") || x.Url.EndsWith("strona.html")).ToList()) Close(x);
             var copy1 = Backup.Make("test");
             Check("a backup copy is made and listed", copy1 != null && Backup.List().Any(c => c.Folder == copy1));
             var kioskData = System.IO.Path.Combine(Store.Dir, "kiosk");

@@ -152,8 +152,8 @@ public partial class MainWindow : Window
             Dispatcher.InvokeAsync(() => new WelcomeWindow(this, OnSettingsChanged).ShowDialog(), DispatcherPriority.ApplicationIdle);
     }
 
-    static IEnumerable<string> UrlArgs() => Environment.GetCommandLineArgs().Skip(1)
-        .Where(a => Uri.TryCreate(a, UriKind.Absolute, out var u) && u.Scheme is "http" or "https");
+    // web addresses and page files Znatch was started with (as the default browser, or from the command line)
+    internal static IEnumerable<string> UrlArgs() => Environment.GetCommandLineArgs().Skip(1).Select(Cli.Target).OfType<string>();
     static bool HasUrlArgs() => UrlArgs().Any();
 
     void OnClosing(object? sender, CancelEventArgs e)

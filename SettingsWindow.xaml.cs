@@ -55,6 +55,7 @@ public partial class SettingsWindow : Window
         keys.GroupDescriptions.Add(new PropertyGroupDescription(nameof(Command.Group)));
         KeyList.ItemsSource = keys;
         LoadAi();
+        ShowDefault();
         _ready = true;
 
         if (page == "panels") TabPanels.IsChecked = true;
@@ -312,6 +313,33 @@ public partial class SettingsWindow : Window
         }
         m.IsOpen = true;
     }
+
+    // ---------- default browser: only the user may choose it in Windows, so this opens Znatch's page in Default apps ----------
+
+    internal static bool IsDefault()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+        return k?.GetValue("ProgId") as string == "ZnatchURL";
+    }
+
+    void ShowDefault()
+    {
+        bool on = IsDefault();
+        DefaultState.Text = on ? "Znatch jest domyślną przeglądarką: linki z innych programów otwierają się tutaj."
+                               : "Linki z innych programów (poczta, Discord, dokumenty) otwierają się teraz w innej przeglądarce.";
+        DefaultBtn.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void OnMakeDefault(object sender, RoutedEventArgs e)
+    {
+        // Windows 11 opens Znatch's own page there (the installer registers it): one click on "Ustaw domyślną"
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=Znatch") { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { }
+        Activated -= OnBackFromWindows;
+        Activated += OnBackFromWindows;
+    }
+
+    void OnBackFromWindows(object? sender, EventArgs e) => ShowDefault(); // back from Windows Settings: show the new state
 
     void OnExportSettings(object sender, RoutedEventArgs e)
     {
