@@ -1,4 +1,4 @@
-﻿#if DEBUG
+#if DEBUG
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -298,7 +298,7 @@ public partial class MainWindow
             // Ctrl held: tab numbers
             ShowNumbers(true);
             var ord = Ordered();
-            Check("Ctrl held: tabs show the number Ctrl+N jumps to", ord[0].Badge == "1" && (ord.Count < 2 || ord[1].Badge == "2"));
+            Check("Alt held: tabs show the number Alt+N jumps to", ord[0].Badge == "1" && (ord.Count < 2 || ord[1].Badge == "2"));
             _keyPoll.Stop(); _numbers = false; ShowNumbers(true); await Task.Delay(300); // the poll would clear them: no real key is held
             Shot("ui-numbers.png");
             _keyPoll.Start();
@@ -385,6 +385,54 @@ public partial class MainWindow
             GoToSpace(S.Spaces[0].Id, -1); await Task.Delay(400);
             Check($"back home: the global theme ({App.EffectiveTheme})", App.EffectiveTheme == S.Theme);
             RemoveSpace(themed); await Task.Delay(400);
+            foreach (var x in _tabs.Where(x => x.IsStart && x != t && x != t2).ToList()) Close(x);
+            Activate(t2); await Task.Delay(300);
+
+            // ---------- phase 2: profiles, colours, keys, URL rules, incognito, settings file ----------
+            int spacesBefore = S.Spaces.Count;
+            var rules = new Dictionary<string, string> { ["github.com"] = "w" };
+            Check("a site rule covers its subdomains and only them", RuleSpace(rules, "https://gist.github.com/x") == "w"
+                  && RuleSpace(rules, "https://www.github.com/") == "w" && RuleSpace(rules, "https://notgithub.com/") == null && RuleSpace(new Dictionary<string, string> { ["localhost"] = "w" }, "http://localhost:3000/") == "w" && RuleSpace(rules, "about:blank") == null);
+            var fresh = NewSpace(fresh: true); await Task.Delay(300);
+            var sibling = NewSpace(fresh: false); await Task.Delay(300);
+            Check($"a space made 'like here' shares the profile ({sibling.ProfileName})", fresh.ProfileName == "space-" + fresh.Id && sibling.ProfileName == fresh.ProfileName);
+            GoToSpace(S.Spaces[0].Id, -1); await Task.Delay(300);
+            var plain = NewSpace(fresh: false); await Task.Delay(300);
+            Check("a space made from the main one uses the shared profile", plain.ProfileName == null);
+            NthSpace(0); await Task.Delay(300);
+            Check("Ctrl+1 goes to the first space", _space == S.Spaces[0].Id);
+            NthSpace(8); await Task.Delay(300);
+            Check("Ctrl+9 goes to the last space", _space == S.Spaces[^1].Id);
+            NthSpace(0); await Task.Delay(300);
+            SetSpaceColor(S.Spaces[0], "#E5484D"); await Task.Delay(200);
+            Check("a space has its own colour", SpaceBar.Children[0] is Button cb && cb.Foreground is SolidColorBrush sb && sb.Color == Color.FromRgb(0xE5, 0x48, 0x4D));
+            SetSpaceColor(S.Spaces[0], null);
+            Check("the space bar scrolls", SpaceBar.Parent == SpaceScroll);
+            S.SpaceRules["example.org"] = plain.Id;
+            var ruled = Open("https://example.org/");
+            await Until(() => _space == plain.Id, 8000); await Task.Delay(500);
+            Check($"a site with a rule opens in its space ({_space})", _space == plain.Id && _tabs.Any(x => x.Space == plain.Id && x.Url.Contains("example.org")) && (ruled.Closing || !_tabs.Contains(ruled)));
+            S.SpaceRules.Clear();
+            NthSpace(0); await Task.Delay(300);
+            ToggleIncognito(); await Task.Delay(400);
+            Check("Ctrl+Shift+Alt+N opens the private space with a private tab", _space == SpaceDef.IncognitoId && _active is { Private: true }
+                  && Commands.Find("Ctrl+Shift+Alt+N")?.Id == "private-space" && S.Space != SpaceDef.IncognitoId);
+            Shot("ui-incognito-space.png");
+            ToggleIncognito(); await Task.Delay(400);
+            foreach (var x in _tabs.Where(x => x.Space == SpaceDef.IncognitoId).ToList()) Close(x);
+            foreach (var x in _tabs.Where(x => x.Space == plain.Id || x.Space == fresh.Id || x.Space == sibling.Id).ToList()) Close(x);
+            await Task.Delay(600);
+            RemoveSpace(sibling); RemoveSpace(fresh); RemoveSpace(plain); await Task.Delay(400);
+            Check("removed spaces take their rules and leave no strays", S.Spaces.Count == spacesBefore && S.SpaceRules.Count == 0);
+            var copy = System.IO.Path.Combine(Store.Dir, "copy.json");
+            SettingsFile.Export(copy);
+            var theme = S.Theme; S.Theme = "las";
+            SettingsFile.Import(copy);
+            Check("settings come back from a saved copy", S.Theme == theme);
+            bool rejected = false;
+            System.IO.File.WriteAllText(copy, "{\"hello\":1}");
+            try { SettingsFile.Import(copy); } catch (System.Text.Json.JsonException) { rejected = true; }
+            Check("a file that isn't a Znatch copy changes nothing", rejected && S.Theme == theme);
             foreach (var x in _tabs.Where(x => x.IsStart && x != t && x != t2).ToList()) Close(x);
             Activate(t2); await Task.Delay(300);
 

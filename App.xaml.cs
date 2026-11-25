@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
@@ -59,6 +59,7 @@ public partial class App : Application
         Ai.SelfCheck();
         Privacy.SelfCheck();
         Bookmarks.SelfCheck();
+        SettingsFile.SelfCheck();
         Extensions.SelfCheck();
         Commands.SelfCheck();
         // a hover or press animation that can't find its target must not close the browser with all its tabs:

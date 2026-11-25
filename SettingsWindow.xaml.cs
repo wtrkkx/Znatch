@@ -167,7 +167,7 @@ public partial class SettingsWindow : Window
             return; // a modifier on its own: keep listening
         if (!Commands.Valid(g)) { Note("Skrót potrzebuje Ctrl albo Alt (albo klawisza F1–F24)"); return; }
         if (g is "Ctrl+1" or "Ctrl+2" or "Ctrl+3" or "Ctrl+4" or "Ctrl+5" or "Ctrl+6" or "Ctrl+7" or "Ctrl+8" or "Ctrl+9")
-        { Note("Ctrl+1–9 przełącza karty i zostaje"); return; }
+        { Note("Ctrl+1–9 przełącza przestrzenie i zostaje"); return; }
         var lost = Commands.Assign(c, g);
         Settings.Current.Save();
         Stop();
@@ -242,6 +242,29 @@ public partial class SettingsWindow : Window
     {
         ((ListCollectionView)Engine.ItemsSource).Refresh();
         RefreshPanels();
+    }
+
+    void OnExportSettings(object sender, RoutedEventArgs e)
+    {
+        var d = new Microsoft.Win32.SaveFileDialog { FileName = $"znatch-{DateTime.Now:yyyy-MM-dd}.json", Filter = "Ustawienia Znatch|*.json" };
+        if (d.ShowDialog(this) != true) return;
+        try { SettingsFile.Export(d.FileName); CopyNote.Text = "Zapisano."; }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { CopyNote.Text = "Nie udało się zapisać pliku."; }
+    }
+
+    void OnImportSettings(object sender, RoutedEventArgs e)
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Filter = "Ustawienia Znatch|*.json" };
+        if (d.ShowDialog(this) != true) return;
+        try { SettingsFile.Import(d.FileName); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or System.IO.IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            CopyNote.Text = "To nie jest plik ustawień Znatch.";
+            return;
+        }
+        // layout, spaces and keys are read at start: Znatch starts again with them (tabs come back)
+        System.Diagnostics.Process.Start(Environment.ProcessPath!);
+        Application.Current.Shutdown();
     }
 
     void OnClearHistory(object sender, RoutedEventArgs e)

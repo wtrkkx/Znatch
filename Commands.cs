@@ -47,6 +47,7 @@ public static class Commands
         new("new-tab", "Karty", "Nowa karta", "Ctrl+T", "Ctrl+N"),
         new("private", "Karty", "Karta prywatna", "Ctrl+Shift+N"),
         new("tor", "Karty", "Karta Tor", "Ctrl+Shift+O"),
+        new("private-space", "Karty", "Przestrzeń prywatna", "Ctrl+Shift+Alt+N"),
         new("close", "Karty", "Zamknij kartę", "Ctrl+W"),
         new("reopen", "Karty", "Przywróć zamkniętą kartę", "Ctrl+Shift+T"),
         new("duplicate", "Karty", "Duplikuj kartę"),

@@ -59,7 +59,7 @@ public sealed class PopupWindow : FloatingCard
                 {
                     var o = e.CreateCoreWebView2ControllerOptions();
                     if (inPrivate) o.IsInPrivateModeEnabled = true;
-                    else o.ProfileName = profile;
+                    if (profile != null) o.ProfileName = profile;
                     await View.EnsureCoreWebView2Async(e, o);
                 }
                 if (IsClosing) return;

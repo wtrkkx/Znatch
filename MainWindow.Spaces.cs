@@ -19,8 +19,52 @@ public partial class MainWindow
     string _space = "main";
     readonly Dictionary<string, (Tab? Active, List<Tab> Panes)> _spaceState = [];
 
-    SpaceDef CurrentSpace => S.Spaces.FirstOrDefault(x => x.Id == _space) ?? S.Spaces[0];
-    static SpaceDef? SpaceById(string id) => S.Spaces.FirstOrDefault(x => x.Id == id);
+    // the incognito space: never saved, its tabs are private and leave no trace
+    static readonly SpaceDef IncognitoSpace = new(SpaceDef.IncognitoId, "Prywatna", "\uE727", false, Theme: "czern");
+
+    SpaceDef CurrentSpace => SpaceById(_space) ?? S.Spaces[0];
+    static SpaceDef? SpaceById(string id) => S.Spaces.FirstOrDefault(x => x.Id == id) ?? (id == SpaceDef.IncognitoId ? IncognitoSpace : null);
+
+    // Ctrl+1…9: space number N (9 = last)
+    void NthSpace(int i)
+    {
+        var list = S.Spaces;
+        if (i != 8 && i >= list.Count) { ShowToast(CurrentSpace.Glyph, $"Nie ma przestrzeni nr {i + 1}", shake: true); return; }
+        var sp = i == 8 ? list[^1] : list[i];
+        GoToSpace(sp.Id, list.IndexOf(sp) >= list.FindIndex(x => x.Id == _space) ? 1 : -1);
+    }
+
+    void ToggleIncognito()
+    {
+        if (_space == SpaceDef.IncognitoId) GoToSpace(S.Spaces[0].Id, -1);
+        else GoToSpace(SpaceDef.IncognitoId, 1);
+    }
+
+    // "always open this site in that space": the host or any of its parent domains has a rule
+    internal static string? RuleSpace(IReadOnlyDictionary<string, string> rules, string url)
+    {
+        if (rules.Count == 0 || !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Host.Length == 0) return null;
+        for (var h = u.Host.StartsWith("www.") ? u.Host[4..] : u.Host; ; h = h[(h.IndexOf('.') + 1)..])
+        {
+            if (rules.TryGetValue(h, out var sp)) return sp;
+            if (!h.Contains('.')) return null;
+        }
+    }
+
+    // removing this space deletes its profile's data: it has one, and no other space uses it
+    static bool DropsProfile(SpaceDef sp) =>
+        sp.ProfileName is { } pn && pn != S.Spaces[0].ProfileName && !S.Spaces.Any(x => x.Id != sp.Id && x.ProfileName == pn);
+
+    static string SiteOf(Tab t) => t.Host.StartsWith("www.") ? t.Host[4..] : t.Host;
+
+    void ToggleRule(Tab t)
+    {
+        var h = SiteOf(t);
+        bool on = S.SpaceRules.TryGetValue(h, out var id) && id == t.Space;
+        if (on) S.SpaceRules.Remove(h); else S.SpaceRules[h] = t.Space;
+        S.Save();
+        ShowToast(CurrentSpace.Glyph, on ? $"{h} otwiera się tam, gdzie klikniesz" : $"{h} zawsze w „{SpaceById(t.Space)?.Name}”");
+    }
 
     void SwitchSpace(int step)
     {
@@ -39,8 +83,7 @@ public partial class MainWindow
         _spaceState[_space] = (_active, [.. _panes]);
         _space = id;
         Tab.CurrentSpace = id;
-        S.Space = id;
-        S.Save();
+        if (id != SpaceDef.IncognitoId) { S.Space = id; S.Save(); } // the incognito space is never where you start
         RefreshTabViews();
         _active = null;
         _panes.Clear();
@@ -67,7 +110,7 @@ public partial class MainWindow
         App.ThemeOverride = sp.Theme; // the space's own theme, if it has one
         BuildMarks();
         OnSettingsChanged();
-        ShowToast(sp.Glyph, sp.Fresh ? $"{sp.Name} · osobny profil" : sp.Name);
+        ShowToast(sp.Glyph, sp.Incognito ? "Przestrzeń prywatna · nic nie zostaje po zamknięciu" : sp.ProfileName != null ? $"{sp.Name} · osobny profil" : sp.Name);
     }
 
     void RefreshTabViews()
@@ -91,7 +134,9 @@ public partial class MainWindow
     {
         var used = S.Spaces.Select(x => x.Glyph).ToHashSet();
         var glyph = SpaceGlyphs.FirstOrDefault(g => !used.Contains(g)) ?? SpaceGlyphs[S.Spaces.Count % SpaceGlyphs.Length];
-        var sp = new SpaceDef(Guid.NewGuid().ToString("N")[..8], $"Przestrzeń {S.Spaces.Count + 1}", glyph, fresh);
+        // "like here" shares this space's profile, so its logins too (even a fresh space's own)
+        var sp = new SpaceDef(Guid.NewGuid().ToString("N")[..8], $"Przestrzeń {S.Spaces.Count + 1}", glyph, fresh,
+                              Profile: fresh || CurrentSpace.Incognito ? null : CurrentSpace.ProfileName);
         S.Spaces.Add(sp);
         S.Save();
         GoToSpace(sp.Id, 1);
@@ -124,12 +169,14 @@ public partial class MainWindow
         var home = S.Spaces[0];
         foreach (var t in _tabs.Where(x => x.Space == sp.Id).ToList())
         {
-            if (sp.Fresh) Unload(t); // wakes again in the shared profile
+            if (sp.ProfileName != home.ProfileName) Unload(t); // wakes again in the home space's profile
             t.Space = home.Id;
         }
+        foreach (var k in S.SpaceRules.Where(r => r.Value == sp.Id).Select(r => r.Key).ToList()) S.SpaceRules.Remove(k);
         foreach (var g in _groups.Where(g => g.Space == sp.Id)) g.Space = home.Id;
         Znatch.Bookmarks.MoveSpace(sp.Id, home.Id);
-        if (sp.Fresh) _ = DeleteProfile("space-" + sp.Id);
+        // a profile's data goes only with the last space using it
+        if (DropsProfile(sp)) _ = DeleteProfile(sp.ProfileName!);
         S.Spaces.RemoveAll(x => x.Id == sp.Id);
         _spaceState.Remove(sp.Id);
         S.Save();
@@ -140,7 +187,7 @@ public partial class MainWindow
 
     void MoveToSpace(Tab t, SpaceDef sp)
     {
-        bool otherProfile = (SpaceById(t.Space)?.Fresh ?? false) || sp.Fresh;
+        bool otherProfile = SpaceById(t.Space)?.ProfileName != sp.ProfileName;
         if (otherProfile) Unload(t);
         bool wasShown = _panes.Remove(t);
         t.Group = null; // groups live in one space
@@ -185,19 +232,30 @@ public partial class MainWindow
     {
         SpaceBar.Children.Clear();
         SpaceBar.Orientation = Tiny ? Orientation.Vertical : Orientation.Horizontal;
-        foreach (var sp in S.Spaces)
+        // many spaces scroll (the wheel moves the bar sideways)
+        SpaceScroll.HorizontalScrollBarVisibility = Tiny ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
+        SpaceScroll.VerticalScrollBarVisibility = Tiny ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
+        SpaceScroll.MaxHeight = Tiny ? 190 : double.PositiveInfinity;
+        bool incognito = _space == SpaceDef.IncognitoId || _tabs.Any(t => t.Space == SpaceDef.IncognitoId && !t.Closing);
+        int n = 0;
+        foreach (var sp in incognito ? S.Spaces.Append(IncognitoSpace) : S.Spaces)
         {
             bool on = sp.Id == _space;
+            n++;
+            var key = sp.Incognito ? Commands.KeyOf("private-space") : n <= 9 ? $"Ctrl+{n}" : "";
             var b = new Button
             {
                 Content = sp.Glyph, Style = (Style)FindResource("Ghost"), Width = 30, Height = 30, FontSize = 12,
-                ToolTip = sp.Fresh ? $"{sp.Name} (osobny profil)" : sp.Name, Tag = sp.Id,
+                ToolTip = (sp.Incognito ? "Przestrzeń prywatna" : sp.ProfileName != null ? $"{sp.Name} (osobny profil)" : sp.Name) + (key.Length > 0 ? $"  {key}" : ""),
+                Tag = sp.Id,
             };
             System.Windows.Automation.AutomationProperties.SetName(b, $"Przestrzeń {sp.Name}");
-            if (on) b.SetResourceReference(ForegroundProperty, "ZAccent");
-            else b.Opacity = 0.6;
+            if (BrushOf(sp.Color) is { } color) b.Foreground = color;
+            else if (on) b.SetResourceReference(ForegroundProperty, "ZAccent");
+            if (!on) b.Opacity = 0.6;
             b.Click += (_, _) => GoToSpace(sp.Id, S.Spaces.FindIndex(x => x.Id == sp.Id) > S.Spaces.FindIndex(x => x.Id == _space) ? 1 : -1);
-            b.ContextMenu = SpaceMenu(sp);
+            b.ContextMenu = sp.Incognito ? IncognitoMenu() : SpaceMenu(sp);
+            if (on) b.Loaded += (_, _) => b.BringIntoView();
             SpaceBar.Children.Add(b);
         }
         var add = new Button { Content = "", Style = (Style)FindResource("Ghost"), Width = 30, Height = 30, FontSize = 10, Opacity = 0.6, ToolTip = "Nowa przestrzeń" };
@@ -232,10 +290,56 @@ public partial class MainWindow
             themes.Items.Add(mi);
         }
         m.Items.Add(themes);
+        var colors = new MenuItem { Header = "Kolor" };
+        var none = new MenuItem { Header = "Bez koloru", IsCheckable = true, IsChecked = sp.Color == null };
+        none.Click += (_, _) => SetSpaceColor(sp, null);
+        colors.Items.Add(none);
+        foreach (var c in TabGroup.Colors)
+        {
+            var mi = new MenuItem { Header = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = BrushOf(c) }, IsCheckable = true, IsChecked = sp.Color == c };
+            mi.Click += (_, _) => SetSpaceColor(sp, c);
+            colors.Items.Add(mi);
+        }
+        m.Items.Add(colors);
         if (S.Spaces.Count > 1 && sp.Id != S.Spaces[0].Id)
-            Item(m, sp.Fresh ? "Usuń (karty i dane logowania tej przestrzeni)" : "Usuń (karty przejdą do pierwszej)", () => RemoveSpace(sp));
+            Item(m, DropsProfile(sp) ? "Usuń (karty i dane logowania tej przestrzeni)" : "Usuń (karty przejdą do pierwszej)", () => RemoveSpace(sp));
         m.Opened += (_, _) => { box.Focus(); box.SelectAll(); };
         return m;
+    }
+
+    ContextMenu IncognitoMenu()
+    {
+        var m = new ContextMenu();
+        Item(m, "Zamknij przestrzeń prywatną", () =>
+        {
+            if (_space == SpaceDef.IncognitoId) GoToSpace(S.Spaces[0].Id, -1);
+            foreach (var t in _tabs.Where(x => x.Space == SpaceDef.IncognitoId && !x.Closing).ToList()) Close(t);
+            BuildSpaceBar();
+        });
+        return m;
+    }
+
+    void SetSpaceColor(SpaceDef sp, string? color)
+    {
+        int i = S.Spaces.FindIndex(x => x.Id == sp.Id);
+        if (i < 0) return;
+        S.Spaces[i] = S.Spaces[i] with { Color = color };
+        S.Save();
+        BuildSpaceBar();
+    }
+
+    static SolidColorBrush? BrushOf(string? hex)
+    {
+        if (hex == null) return null;
+        try { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        catch (FormatException) { return null; }
+    }
+
+    void OnSpaceWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (Tiny || SpaceScroll.ScrollableWidth <= 0) return;
+        SpaceScroll.ScrollToHorizontalOffset(SpaceScroll.HorizontalOffset - e.Delta / 3.0);
+        e.Handled = true;
     }
 
     // ---------- two-finger swipe over the tabs ----------

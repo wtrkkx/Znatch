@@ -180,7 +180,7 @@ public partial class MainWindow
 
     // a page of the shared profile (where AI panels and their sign-ins live), if one is open
     CoreWebView2? MainCore() =>
-        _tabs.FirstOrDefault(t => !t.Private && SpaceById(t.Space) is not { Fresh: true } && t.View?.CoreWebView2 != null)?.View?.CoreWebView2
+        _tabs.FirstOrDefault(t => !t.Private && SpaceById(t.Space)?.ProfileName == null && t.View?.CoreWebView2 != null)?.View?.CoreWebView2
         ?? _panelViews.Values.Select(p => p.View.CoreWebView2).FirstOrDefault(c => c != null);
 
     // the AIs you're signed into; none yet: the one you'd use, which opens at its sign-in
@@ -328,15 +328,9 @@ public partial class MainWindow
     void OnKeyPoll(object? sender, EventArgs e)
     {
         if (!IsActive) { ShowNumbers(false); return; }
-        bool ctrl = Down(0x11), alt = Down(0xA4), others = Down(0x10) || Down(0xA5) || Down(0x5B);
-        bool held = (ctrl ^ alt) && !others; // Ctrl or left Alt on its own (AltGr types letters)
-        if (!held) { _ctrlSince = DateTime.MaxValue; ShowNumbers(false); }
-        else
-        {
-            if (_ctrlSince == DateTime.MaxValue) _ctrlSince = DateTime.Now;
-            // Alt: at once; Ctrl after a moment (Ctrl is mostly the start of a shortcut)
-            if (alt || DateTime.Now - _ctrlSince > TimeSpan.FromMilliseconds(450)) { ShowNumbers(true); Renumber(); }
-        }
+        bool alt = Down(0xA4), others = Down(0x11) || Down(0x10) || Down(0xA5) || Down(0x5B);
+        // left Alt on its own (AltGr types letters): the numbers Alt+1…9 jump to, at once
+        if (alt && !others) { ShowNumbers(true); Renumber(); } else ShowNumbers(false);
         RevealAtEdge();
         // the page can't keep the button up: any click that isn't on it (or its list) hides it
         if (AskPop.IsOpen && Down(0x01) && !AskBtn.IsMouseOver && _askList is not { IsOpen: true }) HideAsk();
@@ -349,7 +343,7 @@ public partial class MainWindow
         Renumber();
     }
 
-    // Ctrl+1…8 and Ctrl+9 = last tab; badges are only reassigned where they change
+    // Alt+1…8 and Alt+9 = last tab; badges are only reassigned where they change
     void Renumber()
     {
         var o = Ordered();

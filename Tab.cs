@@ -81,7 +81,7 @@ public sealed class Tab : INotifyPropertyChanged
     public DateTime LastPeek { get; set; } // previews a page asks for are limited to one a second
     public string? DarkScript { get; set; } // id of the injected "dark site" script, replaced when the list changes
 
-    // Ctrl held: the number that Ctrl+1…9 jumps to, shown over the tab
+    // Alt held: the number that Alt+1…9 jumps to, shown over the tab
     string? _badge;
     public string? Badge { get => _badge; set { if (Set(ref _badge, value)) On(nameof(HasBadge)); } }
     public bool HasBadge => _badge != null;

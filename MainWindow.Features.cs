@@ -458,7 +458,7 @@ public partial class MainWindow
         if (_peek != null) return; // one preview at a time; a page can't stack them
         _env ??= CreateEnv();
         // a link from a "fresh" space previews in that space's own profile, never the shared one
-        var profile = from != null && SpaceById(from.Space) is { Fresh: true } f ? "space-" + f.Id : null;
+        var profile = from != null ? SpaceById(from.Space)?.ProfileName : null;
         _peek = new PeekWindow(this, url, _env, u => Open(u), profile);
         _peek.Closed += (_, _) => { _peek = null; if (_active?.View is { } v) v.Focus(); else if (StartPage.IsVisible) StartInput.Focus(); };
         _peek.Show();

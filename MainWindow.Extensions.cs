@@ -41,7 +41,7 @@ public partial class MainWindow
     {
         var t = _active;
         var id = t is { Private: false, Tor: false } && IsActive ? Extensions.StoreId(t.Url) : null;
-        if (id == null || SpaceById(t!.Space) is { Fresh: true }) { HideStoreBar(); return; }
+        if (id == null || SpaceById(t!.Space)?.ProfileName != null) { HideStoreBar(); return; }
         if (_storeBar is { IsOpen: true } && _storeBarFor == id) return;
         _storeBarFor = id;
         bool have = S.ExtensionFolders.ContainsValue(Path.Combine(Extensions.Dir, id));

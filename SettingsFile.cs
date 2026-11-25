@@ -1,0 +1,48 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+
+namespace Znatch;
+
+// Settings and bookmarks in one file you choose: a copy for later or for another computer.
+// Folders of unpacked extensions and the space you were in stay out: they belong to this computer.
+public static class SettingsFile
+{
+    public sealed record Pack(int Version, Settings Settings, List<Bookmark> Bookmarks);
+
+    static readonly HashSet<string> Local = [nameof(Settings.ExtensionFolders), nameof(Settings.Space)];
+
+    public static void Export(string path) =>
+        File.WriteAllText(path, JsonSerializer.Serialize(new Pack(1, Settings.Current, [.. Bookmarks.All]), new JsonSerializerOptions { WriteIndented = true }));
+
+    // throws JsonException / IOException for a file that isn't a Znatch copy; nothing changes then
+    public static void Import(string path)
+    {
+        var pack = JsonSerializer.Deserialize<Pack>(File.ReadAllText(path));
+        if (pack?.Settings is not { } s || pack.Version != 1 || s.Spaces is not { Count: > 0 }) throw new JsonException("not a Znatch settings file");
+        // spaces made here after the copy stay (their tabs, bookmarks and logins would be lost otherwise)
+        s.Spaces.AddRange(Settings.Current.Spaces.Where(l => s.Spaces.All(x => x?.Id != l.Id)));
+        s.Spaces.RemoveAll(x => x?.Id == null || x.Name == null || x.Glyph == null);
+        Apply(s, Settings.Current);
+        Settings.Current.Save();
+        Bookmarks.Add((pack.Bookmarks ?? []).Where(b => b?.Url != null && b.Title != null));
+    }
+
+    static void Apply(Settings from, Settings to)
+    {
+        foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite && p.CanRead && !Local.Contains(p.Name)))
+            if (p.GetValue(from) is { } v) p.SetValue(to, v); // a null in the file keeps what's here
+    }
+
+    [Conditional("DEBUG")]
+    public static void SelfCheck()
+    {
+        var a = new Settings { Theme = "ocean", Space = "x" };
+        var b = new Settings { Theme = "czern", Space = "y" };
+        Apply(a, b);
+        Debug.Assert(b.Theme == "ocean" && b.Space == "y", "import takes the settings but keeps this computer's own");
+        a.Keys = null!;
+        Apply(a, b);
+        Debug.Assert(b.Keys != null, "a null in the file changes nothing");
+    }
+}

@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -45,7 +45,13 @@ public record PanelDef(string Name, string Url, string Mono, string Group, strin
 
 // A space: its own set of tabs. Fresh = its own browser profile (separate logins and cookies).
 // Theme: the space's own theme (null = the global one); Color: its colour in the space bar (null = accent)
-public record SpaceDef(string Id, string Name, string Glyph, bool Fresh, string? Theme = null, string? Color = null);
+public record SpaceDef(string Id, string Name, string Glyph, bool Fresh, string? Theme = null, string? Color = null, string? Profile = null)
+{
+    // the engine profile (logins, cookies): null = the shared one; a fresh space has its own; Profile = another space's
+    [JsonIgnore] public string? ProfileName => Profile ?? (Fresh ? "space-" + Id : null);
+    [JsonIgnore] public bool Incognito => Id == IncognitoId;
+    public const string IncognitoId = "incognito";
+}
 
 public sealed class Settings
 {
@@ -113,6 +119,7 @@ public sealed class Settings
     public List<SpaceDef> Spaces { get; set; } = [new("main", "Główna", "\uE80F", false)];
     public string Space { get; set; } = "main";
     public bool ShowSpaces { get; set; } = true;
+    public Dictionary<string, string> SpaceRules { get; set; } = []; // site → space it always opens in
 
     public static readonly Settings Current = Store.Load("settings.json", new Settings());
     public void Save() => Store.Save("settings.json", this);

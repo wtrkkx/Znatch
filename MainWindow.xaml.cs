@@ -171,7 +171,7 @@ public partial class MainWindow : Window
 
     Tab Open(string url, bool priv = false, bool tor = false)
     {
-        var t = new Tab { Url = url, Title = url, Private = priv || tor, Tor = tor };
+        var t = new Tab { Url = url, Title = url, Private = priv || tor || _space == SpaceDef.IncognitoId, Tor = tor };
         Insert(t);
         Activate(t);
         return t;
@@ -261,13 +261,14 @@ public partial class MainWindow : Window
             {
                 var o = env.CreateCoreWebView2ControllerOptions();
                 o.IsInPrivateModeEnabled = true; // own cookie jar, nothing written to disk
+                if (t.Space == SpaceDef.IncognitoId) o.ProfileName = "incognito"; // apart from Ctrl+Shift+N tabs
                 await wv.EnsureCoreWebView2Async(env, o);
             }
-            else if (!t.Tor && SpaceById(t.Space) is { Fresh: true } fresh)
+            else if (!t.Tor && SpaceById(t.Space)?.ProfileName is { } profile)
             {
-                // a "fresh" space is its own profile: separate logins, cookies and history in the engine
+                // a space with its own profile: separate logins, cookies and history in the engine
                 var o = env.CreateCoreWebView2ControllerOptions();
-                o.ProfileName = "space-" + fresh.Id;
+                o.ProfileName = profile;
                 await wv.EnsureCoreWebView2Async(env, o);
             }
             else await wv.EnsureCoreWebView2Async(env);
@@ -321,6 +322,25 @@ public partial class MainWindow : Window
                 Dispatcher.InvokeAsync(() => { try { core.Navigate(clean); } catch (ArgumentException) { } });
                 return;
             }
+            // "always open this site in that space": the page goes there (an empty tab goes with it)
+            if (!e.IsRedirected && !t.Private && !t.Rewake && e.NavigationKind == CoreWebView2NavigationKind.NewDocument
+                && RuleSpace(S.SpaceRules, e.Uri) is { } rs && rs != t.Space && SpaceById(rs) != null)
+            {
+                e.Cancel = true;
+                bool empty = !core.CanGoBack && !t.Pinned;
+                var url = e.Uri;
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (t.Space != _space) _tabs.Add(new Tab { Url = url, Title = url, Space = rs }); // waits there, doesn't pull you over
+                    else
+                    {
+                        GoToSpace(rs);
+                        if (_active is { IsStart: true, Private: false } st) Go(st, url); else Open(url);
+                    }
+                    if (empty) Close(t);
+                });
+                return;
+            }
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) t.NavHost = u.Host;
             if (!e.IsRedirected && !t.RestoreScroll) t.ScrollX = t.ScrollY = 0; // a new page starts at the top
             t.Loading = true; // spinner shows at once: feedback well under the 400 ms Doherty threshold
@@ -349,7 +369,7 @@ public partial class MainWindow : Window
             // engine and profile (private, Tor and fresh spaces included), and close themselves when done
             if (PopupWindow.IsPopup(e))
             {
-                var profile = !t.Private && SpaceById(t.Space) is { Fresh: true } fs ? "space-" + fs.Id : null;
+                var profile = t.Private ? (t.Space == SpaceDef.IncognitoId ? "incognito" : null) : SpaceById(t.Space)?.ProfileName;
                 new PopupWindow(this, Task.FromResult(env), e, profile, inPrivate: t.Private).Show();
                 return;
             }
@@ -546,7 +566,7 @@ public partial class MainWindow : Window
     void Nth(int i)
     {
         var o = Ordered();
-        if (o.Count > 0) Activate(i == 8 ? o[^1] : o[Math.Min(i, o.Count - 1)]); // Ctrl+9 = last tab
+        if (o.Count > 0) Activate(i == 8 ? o[^1] : o[Math.Min(i, o.Count - 1)]); // Alt+9 = last tab
     }
 
     void ToggleSplit()
@@ -871,9 +891,9 @@ public partial class MainWindow : Window
         bool tiny = Tiny;
         foreach (var t in _tabs) t.Relayout();
         Buttons.Orientation = tiny ? Orientation.Vertical : Orientation.Horizontal;
-        DockPanel.SetDock(SpaceBar, top ? Dock.Right : Dock.Bottom);
-        SpaceBar.Margin = top ? new Thickness(0, 8, 2, 8) : new Thickness(8, 0, 8, 2);
-        SpaceBar.HorizontalAlignment = top || tiny ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        DockPanel.SetDock(SpaceScroll, top ? Dock.Right : Dock.Bottom);
+        SpaceScroll.Margin = top ? new Thickness(0, 8, 2, 8) : new Thickness(8, 0, 8, 2);
+        SpaceScroll.HorizontalAlignment = top || tiny ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         BuildSpaceBar();
         if (tiny) NewTabText.Visibility = Visibility.Collapsed;
         UpdateStrip();
@@ -1016,7 +1036,7 @@ public partial class MainWindow : Window
         AddressBox.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         BrandText.Visibility = S.TopTabs || narrow ? Visibility.Collapsed : Visibility.Visible;
         // tabs on top in a narrow window: with a single space its bar gives the room to the tabs
-        SpaceBar.Visibility = S.ShowSpaces && !(S.TopTabs && ActualWidth < 900 && S.Spaces.Count < 2) ? Visibility.Visible : Visibility.Collapsed;
+        SpaceScroll.Visibility = S.ShowSpaces && !(S.TopTabs && ActualWidth < 900 && S.Spaces.Count < 2) ? Visibility.Visible : Visibility.Collapsed;
         // the puzzle button likewise, until there is an extension
         ExtBtn.Visibility = S.TopTabs && ActualWidth < 900 && S.ExtensionFolders.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         // narrow window with tabs on top: the logo gives its room to the tabs
@@ -1155,6 +1175,9 @@ public partial class MainWindow : Window
             var move = new MenuItem { Header = "Przenieś do przestrzeni" };
             foreach (var sp in S.Spaces.Where(x => x.Id != t.Space)) Item(move, sp.Name, () => MoveToSpace(t, sp));
             m.Items.Add(move);
+            if (t.Host.Length > 0 && SpaceById(t.Space) is { } here)
+                Item(m, $"Zawsze otwieraj {SiteOf(t)} w „{here.Name}”", () => ToggleRule(t),
+                     check: S.SpaceRules.TryGetValue(SiteOf(t), out var rid) && rid == t.Space);
         }
         if (_active is { IsStart: false } && !t.IsShown && !t.IsStart)
             Item(m, "Otwórz obok (podziel widok, do 4 stron)", () => AddPane(t));
@@ -1404,6 +1427,7 @@ public partial class MainWindow : Window
         ["hard-reload"] = Do(() => Cdp("Page.reload", new { ignoreCache = true })),
         ["new-tab"] = Do(() => OpenStart()),
         ["private"] = Do(() => OpenStart(priv: true)),
+        ["private-space"] = Do(ToggleIncognito),
         ["tor"] = Do(() => OpenStart(tor: true)),
         ["close"] = Do(() => Close(_active)),
         ["reopen"] = Do(Reopen),
@@ -1447,8 +1471,13 @@ public partial class MainWindow : Window
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool ctrl = Down(0x11), shift = Down(0x10), leftAlt = Down(0xA4), altGr = Down(0xA5);
         if (altGr) return; // AltGr (ą, ł, ń… on Polish keyboards) arrives as Ctrl+Alt
-        // Ctrl+1…9 jump to a tab, like every browser (9 = last); not remappable
-        if ((ctrl ^ leftAlt) && !shift && key is >= Key.D1 and <= Key.D9) { Nth(key - Key.D1); e.Handled = true; return; } // Ctrl or Alt
+        // Ctrl+1…9: space N, Alt+1…9: tab N (9 = last); not remappable
+        if ((ctrl ^ leftAlt) && !shift && key is >= Key.D1 and <= Key.D9)
+        {
+            if (ctrl) NthSpace(key - Key.D1); else Nth(key - Key.D1);
+            e.Handled = true;
+            return;
+        }
         if (Commands.Gesture(key, ctrl, shift, leftAlt) is not { } gesture || Commands.Find(gesture) is not { } cmd) return;
         _actions ??= Actions();
         if (_actions.TryGetValue(cmd.Id, out var run) && run()) e.Handled = true;
