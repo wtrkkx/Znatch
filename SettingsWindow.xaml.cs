@@ -254,6 +254,7 @@ public partial class SettingsWindow : Window
         AiModel.Content ??= Znatch.Agents.ZntchConfig.ModelCard();
         AiPermissions.Content ??= Znatch.Agents.ZntchConfig.PermissionsCard();
         AiAgents.Content ??= Znatch.Agents.ZntchConfig.AgentsCard();
+        AiMcp.Content ??= Znatch.Agents.ZntchConfig.McpCard();
         AiBox.IsChecked = s.AiEnabled;
         AgentNameBox.Text = s.AgentName;
         LimitBox.Text = s.AgentDailyLimitUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);

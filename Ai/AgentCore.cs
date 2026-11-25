@@ -111,11 +111,14 @@ public static class Permissions
 {
     public const string Allow = "allow", AskEach = "ask", Deny = "deny";
 
-    public static string Of(string tool) => Settings.Current.ToolPermissions.GetValueOrDefault(tool, Allow);
+    // a tool from an MCP server is someone else's code: it asks until you say otherwise
+    static string Default(string tool) => tool.StartsWith("mcp__") ? AskEach : Allow;
+
+    public static string Of(string tool) => Settings.Current.ToolPermissions.GetValueOrDefault(tool, Default(tool));
 
     public static void Set(string tool, string value)
     {
-        if (value == Allow) Settings.Current.ToolPermissions.Remove(tool);
+        if (value == Default(tool)) Settings.Current.ToolPermissions.Remove(tool);
         else Settings.Current.ToolPermissions[tool] = value;
         Settings.Current.Save();
     }

@@ -45,6 +45,10 @@ public record PanelDef(string Name, string Url, string Mono, string Group, strin
 
 // A space: its own set of tabs. Fresh = its own browser profile (separate logins and cookies).
 // Theme: the space's own theme (null = the global one); Color: its colour in the space bar (null = accent)
+// An MCP server for ZntchAI: a command to start (stdio) or a URL (streamable HTTP). Its token, if any, is in
+// Credential Manager; TokenEnv names the variable a local server reads it from (a URL sends it as Bearer).
+public record McpServer(string Name, string Command = "", string Url = "", string TokenEnv = "", bool Enabled = true, string[]? Tools = null);
+
 public record SpaceDef(string Id, string Name, string Glyph, bool Fresh, string? Theme = null, string? Color = null, string? Profile = null)
 {
     // the engine profile (logins, cookies): null = the shared one; a fresh space has its own; Profile = another space's
@@ -109,7 +113,8 @@ public sealed class Settings
     public string AgentName { get; set; } = "ZntchAI";
     public string AgentModel { get; set; } = "claude-haiku-5-5"; // the model doing the steps
     public string AgentPlanner { get; set; } = "claude-opus-5-5"; // advisor for planning; "" = none
-    public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing = allow)
+    public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing: allow; MCP tools: ask)
+    public List<McpServer> McpServers { get; set; } = [];
     public double StripWidth { get; set; } // tab sidebar width dragged by hand; 0 = automatic
     public double AgentDailyLimitUsd { get; set; } = 1.0;
     public bool AgentSeen { get; set; }

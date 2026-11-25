@@ -424,7 +424,7 @@ public partial class MainWindow
     internal static readonly PanelDef ZntchPanel = new("ZntchAI", "https://zntchai.invalid/", "Z", "AI");
     ZntchChat? _zntch;
 
-    static void StopAgent() => ZntchBrain.Stop();
+    static void StopAgent() { ZntchBrain.Stop(); Mcp.StopAll(); } // no MCP process outlives the assistant
 
     void ShowZntch()
     {
@@ -517,6 +517,10 @@ public partial class MainWindow
 
     internal void PeekLink(string url) { if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") Peek(u.AbsoluteUri); }
     internal void OpenLink(string url) { if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") Open(u.AbsoluteUri); }
+
+    // a connector's login page, in a tab of the main space's profile; closed again when the sign-in is done
+    internal Tab OpenSignInTab(string url) => Open(url);
+    internal void CloseSignInTab(Tab t) => Close(t);
 
     // ZntchAI's hidden tab becomes one of yours, right after the one on screen
     internal void ShowAgentTab(Tab t)

@@ -132,7 +132,7 @@ public static class ChatRender
 
     public static string Human(string step)
     {
-        var m = Regex.Match(step, @"^(?:(?<who>[^:{}\s]+):\s)?(?<tool>[a-z_]+)\s*(?<args>.*)$", RegexOptions.Singleline);
+        var m = Regex.Match(step, @"^(?:(?<who>[^:{}\s]+):\s)?(?<tool>[A-Za-z0-9_-]+)\s*(?<args>.*)$", RegexOptions.Singleline);
         if (!m.Success) return step;
         string args = m.Groups["args"].Value, who = m.Groups["who"].Value;
         static string U(string v) { try { return Regex.Unescape(v); } catch (ArgumentException) { return v; } } // a cut-off escape stays as it is
@@ -169,6 +169,7 @@ public static class ChatRender
             "delegate" => $"Zleca agentowi {Arg("agent")}: {Trim(Arg("task"), 50)}",
             "create_agent" => $"Tworzy agenta {Arg("name")}",
             "ask_user" => "Pyta Cię o decyzję",
+            var t when t.StartsWith("mcp__") && t.Split("__") is [_, var srv, .. var rest] => $"MCP {srv}: {string.Join("__", rest)}",
             _ => step,
         };
         return who.Length > 0 ? $"{who} · {text}" : text;

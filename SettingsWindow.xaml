@@ -330,6 +330,8 @@
                             <ContentControl x:Name="AiPermissions" Focusable="False" />
                             <TextBlock Text="Agenci" Style="{StaticResource Label}" />
                             <ContentControl x:Name="AiAgents" Focusable="False" />
+                            <TextBlock Text="Konektory" Style="{StaticResource Label}" />
+                            <ContentControl x:Name="AiMcp" Focusable="False" />
                         </StackPanel>
                     </ScrollViewer>
 

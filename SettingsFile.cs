@@ -10,7 +10,7 @@ public static class SettingsFile
 {
     public sealed record Pack(int Version, Settings Settings, List<Bookmark> Bookmarks);
 
-    static readonly HashSet<string> Local = [nameof(Settings.ExtensionFolders), nameof(Settings.Space)];
+    static readonly HashSet<string> Local = [nameof(Settings.ExtensionFolders), nameof(Settings.Space), nameof(Settings.McpServers)];
 
     public static void Export(string path) =>
         File.WriteAllText(path, JsonSerializer.Serialize(new Pack(1, Settings.Current, [.. Bookmarks.All]), new JsonSerializerOptions { WriteIndented = true }));
@@ -23,6 +23,8 @@ public static class SettingsFile
         // spaces made here after the copy stay (their tabs, bookmarks and logins would be lost otherwise)
         s.Spaces.AddRange(Settings.Current.Spaces.Where(l => s.Spaces.All(x => x?.Id != l.Id)));
         s.Spaces.RemoveAll(x => x?.Id == null || x.Name == null || x.Glyph == null);
+        foreach (var k in s.ToolPermissions.Keys.Where(k => k.StartsWith("mcp__")).ToList()) s.ToolPermissions.Remove(k); // connectors stay this computer's
+        foreach (var (k, v) in Settings.Current.ToolPermissions.Where(p => p.Key.StartsWith("mcp__"))) s.ToolPermissions[k] = v;
         Apply(s, Settings.Current);
         Settings.Current.Save();
         Bookmarks.Add((pack.Bookmarks ?? []).Where(b => b?.Url != null && b.Title != null));

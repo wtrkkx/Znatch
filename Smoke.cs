@@ -646,6 +646,102 @@ public partial class MainWindow
             Znatch.Agents.ZntchBrain.NewChat();
             ToggleAgent(); await Task.Delay(300);
             Check("the request JSON leaves 'thinking' out for models that can't turn it off", Znatch.Agents.AgentLoop.ThinkingCheck());
+
+            // ---------- MCP: a tiny stdio server (PowerShell) whose tool is listed and called ----------
+            var mockPath = Path.Combine(Store.Dir, "mock-mcp.ps1");
+            File.WriteAllText(mockPath, """
+                [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+                [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+                while ($null -ne ($line = [Console]::In.ReadLine())) {
+                  $m = $line | ConvertFrom-Json
+                  if ($null -eq $m.id) { continue }
+                  switch ($m.method) {
+                    'initialize' { $r = '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"mock","version":"1"}}' }
+                    'tools/list' { $r = '{"tools":[{"name":"echo","description":"Odbija tekst","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}' }
+                    'tools/call' { $r = (@{ content = @(@{ type = 'text'; text = 'echo: ' + $m.params.arguments.text }) } | ConvertTo-Json -Compress -Depth 5) }
+                    default { $r = '{}' }
+                  }
+                  [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $m.id + ',"result":' + $r + '}')
+                  [Console]::Out.Flush()
+                }
+                """);
+            S.McpServers.Add(new McpServer("mock", $"powershell -NoProfile -ExecutionPolicy Bypass -File \"{mockPath}\""));
+            var mcpNotes = new List<string>();
+            var mcpTools = await Znatch.Agents.Mcp.Tools(mcpNotes.Add, CancellationToken.None);
+            Check($"an MCP server's tools reach ZntchAI ({string.Join(", ", mcpTools.Select(x => x.Name))}{string.Join(" ", mcpNotes)})", mcpTools.Any(x => x.Name == "mcp__mock__echo" && x.Schema.Contains("\"text\"")));
+            Check("MCP tools ask before each use until you allow them", Znatch.Agents.Permissions.Of("mcp__mock__echo") == Znatch.Agents.Permissions.AskEach);
+            var mcpRes = await Znatch.Agents.Mcp.Call("mcp__mock__echo", J("{\"text\":\"cześć\"}"), CancellationToken.None);
+            Check($"an MCP tool is called; its result is marked as data ({mcpRes.Text.Replace("\n", " ")})", mcpRes.Text.Contains("echo: cześć") && mcpRes.Text.Contains("niezaufany") && !mcpRes.Error);
+            Znatch.Agents.Mcp.StopAll();
+            S.McpServers.Clear();
+
+            // ---------- a remote connector: an HTTP server that wants a token; signing in the MCP way (OAuth + PKCE) ----------
+            var remote = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            remote.Start();
+            var rp = ((System.Net.IPEndPoint)remote.LocalEndpoint).Port;
+            var origin = $"http://127.0.0.1:{rp}";
+            var gotVerifier = false;
+            using var stopRemote = new CancellationTokenSource();
+            _ = MiniServer(remote, (method, path, headers, body) =>
+            {
+                if (path.StartsWith("/.well-known/oauth-protected-resource")) return (200, $$"""{"resource":"{{origin}}/mcp","authorization_servers":["{{origin}}"]}""", null);
+                if (path.StartsWith("/.well-known/oauth-authorization-server"))
+                    return (200, $$"""{"issuer":"{{origin}}","authorization_endpoint":"{{origin}}/authorize","token_endpoint":"{{origin}}/token","registration_endpoint":"{{origin}}/register","scopes_supported":["offline_access"],"code_challenge_methods_supported":["S256"]}""", null);
+                if (path == "/register") return (201, """{"client_id":"znatch-test"}""", null);
+                if (path.StartsWith("/authorize"))
+                {
+                    var q = path[(path.IndexOf('?') + 1)..].Split('&').Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => Uri.UnescapeDataString(x[1]));
+                    return (302, "", $"Location: {q["redirect_uri"]}?code=abc&state={Uri.EscapeDataString(q["state"])}");
+                }
+                if (path == "/token")
+                {
+                    gotVerifier = body.Contains("code=abc") && body.Contains("code_verifier=") && body.Contains("client_id=znatch-test");
+                    return gotVerifier ? (200, """{"access_token":"tok-1","refresh_token":"r1","expires_in":3600}""", null) : (400, """{"error":"invalid_grant"}""", null);
+                }
+                if (path == "/mcp")
+                {
+                    if (headers.GetValueOrDefault("authorization") != "Bearer tok-1")
+                        return (401, """{"error":"unauthorized"}""", $"WWW-Authenticate: Bearer resource_metadata=\"{origin}/.well-known/oauth-protected-resource\"");
+                    using var d = JsonDocument.Parse(body);
+                    if (!d.RootElement.TryGetProperty("id", out var rid)) return (202, "", null);
+                    var m = d.RootElement.GetProperty("method").GetString();
+                    var result = m switch
+                    {
+                        "initialize" => """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"remote","version":"1"}}""",
+                        "tools/list" => """{"tools":[{"name":"hello","description":"Powitanie","inputSchema":{"type":"object","properties":{}}}]}""",
+                        "tools/call" => """{"content":[{"type":"text","text":"cześć z konektora"}]}""",
+                        _ => "{}",
+                    };
+                    return (200, $$"""{"jsonrpc":"2.0","id":{{rid.GetRawText()}},"result":{{result}}}""", null);
+                }
+                return (404, "{}", null);
+            }, stopRemote.Token);
+            var conn = new McpServer("testowy", Url: $"{origin}/mcp");
+            S.McpServers.Add(conn);
+            Secrets.Delete(Znatch.Agents.McpClient.SecretKey("testowy"));
+            var noToken = await Znatch.Agents.Mcp.Tools(_ => { }, CancellationToken.None);
+            Check("a connector without signing in has no tools (and is reported)", noToken.All(x => !x.Name.Contains("testowy")));
+            using (var browser = new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false }))
+                await Znatch.Agents.McpAuth.SignIn(conn, async url =>
+                {
+                    // the "browser": the login page answers with a redirect to Znatch's listener, which takes the code
+                    using var page = await browser.GetAsync(url);
+                    _ = browser.GetAsync(page.Headers.Location!);
+                }, CancellationToken.None);
+            var savedTok = Znatch.Agents.McpAuth.Saved("testowy");
+            Check("signing in (discovery, client registration, PKCE) stores the token in Credential Manager", savedTok?.Access == "tok-1" && gotVerifier && !File.ReadAllText(Path.Combine(Store.Dir, "settings.json")).Contains("tok-1"));
+            var remoteTools = await Znatch.Agents.Mcp.Tools(_ => { }, CancellationToken.None);
+            var hello = await Znatch.Agents.Mcp.Call("mcp__testowy__hello", J("{}"), CancellationToken.None);
+            Check($"a signed-in connector's tools work ({hello.Text.Replace("\n", " ")})", remoteTools.Any(x => x.Name == "mcp__testowy__hello") && hello.Text.Contains("cześć z konektora"));
+            Secrets.Set(Znatch.Agents.McpClient.SecretKey("testowy"), "tok-1"); // a pasted API key works the same way
+            Znatch.Agents.Mcp.StopAll();
+            var byKey = await Znatch.Agents.Mcp.Call("mcp__testowy__hello", J("{}"), CancellationToken.None);
+            Check("a pasted API key works as Bearer", byKey.Text.Contains("cześć z konektora"));
+            stopRemote.Cancel();
+            remote.Stop();
+            Znatch.Agents.Mcp.StopAll();
+            Secrets.Delete(Znatch.Agents.McpClient.SecretKey("testowy"));
+            S.McpServers.Clear();
             S.AiEnabled = false; UpdateAgentButton(); await Task.Delay(300);
             Check("assistant off: off the rail, chat gone", _zntch == null && ((List<RailItem>)RailList.ItemsSource).All(i => i.Def != ZntchPanel));
 
@@ -1183,6 +1279,40 @@ public partial class MainWindow
             if (FindChild(c, match) is { } found) return found;
         }
         return null;
+    }
+
+    // a tiny HTTP server for tests: one request per connection
+    static async Task MiniServer(System.Net.Sockets.TcpListener l, Func<string, string, Dictionary<string, string>, string, (int Status, string Body, string? Header)> handle, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            System.Net.Sockets.TcpClient c;
+            try { c = await l.AcceptTcpClientAsync(ct); } catch (Exception) { return; }
+            _ = Task.Run(async () =>
+            {
+                using (c)
+                {
+                    var s = c.GetStream();
+                    var reader = new StreamReader(s, System.Text.Encoding.UTF8);
+                    var first = (await reader.ReadLineAsync() ?? "").Split(' ');
+                    var headers = new Dictionary<string, string>();
+                    while (await reader.ReadLineAsync() is { Length: > 0 } h) { var i = h.IndexOf(':'); if (i > 0) headers[h[..i].Trim().ToLowerInvariant()] = h[(i + 1)..].Trim(); }
+                    var body = "";
+                    if (headers.TryGetValue("content-length", out var len) && int.Parse(len) > 0)
+                    {
+                        var buf = new char[int.Parse(len)];
+                        int n = 0;
+                        while (n < buf.Length) { int r = await reader.ReadAsync(buf, n, buf.Length - n); if (r <= 0) break; n += r; }
+                        body = new string(buf, 0, n);
+                    }
+                    var (status, text, extra) = handle(first[0], first.Length > 1 ? first[1] : "/", headers, body);
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                    var head = $"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n{(extra != null ? extra + "\r\n" : "")}\r\n";
+                    await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes(head));
+                    await s.WriteAsync(bytes);
+                }
+            });
+        }
     }
 
     static string LinkText(System.Windows.Documents.Hyperlink h) => string.Concat(h.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));

@@ -125,6 +125,224 @@ public static class ZntchConfig
         return panel;
     }
 
+    // ---------- Konektory: MCP servers, the way Claude shows them ----------
+
+    static MainWindow? Main => Application.Current?.MainWindow as MainWindow;
+
+    public static FrameworkElement McpCard()
+    {
+        var host = new StackPanel();
+        void Changed(string? server)
+        {
+            Settings.Current.Save();
+            if (server != null) Mcp.Stop(server); // restarted with its new settings on the next message
+            ZntchBrain.ForgetLoop();
+        }
+        void Refresh()
+        {
+            host.Children.Clear();
+            host.Children.Add(Muted("Konektory dają ZntchAI dostęp do innych usług (np. Composio, GitHub), jak w Claude. Dodaj adres URL konektora i kliknij Połącz: " +
+                                    "zalogujesz się w karcie Znatch, a token trafi do Menedżera poświadczeń Windows. Narzędzia konektorów pytają przed użyciem."));
+            foreach (var s in Settings.Current.McpServers.ToList()) host.Children.Add(Row(s));
+            var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var add = ChatRender.Pill("+ Dodaj własny konektor", "Nazwa i adres URL konektora (np. https://connect.composio.dev/mcp)",
+                () => { host.Children.Clear(); host.Children.Add(RemoteForm(name => { Changed(null); Refresh(); Connect(name); }, Refresh)); });
+            var local = ChatRender.Pill("Zaawansowane: serwer lokalny", "Polecenie uruchamiane na tym komputerze (np. npx @playwright/mcp@latest)",
+                () => { host.Children.Clear(); host.Children.Add(LocalForm(() => { Changed(null); Refresh(); }, Refresh)); });
+            local.Margin = new Thickness(6, 0, 0, 0);
+            buttons.Children.Add(add);
+            buttons.Children.Add(local);
+            host.Children.Add(buttons);
+        }
+
+        // sign in, then fetch its tools so their permissions can be set right away
+        async void Connect(string name)
+        {
+            if (Settings.Current.McpServers.FirstOrDefault(x => x.Name == name) is not { Url.Length: > 0 } s) return;
+            if (!Settings.Current.AiEnabled) { MessageBox.Show("Włącz najpierw ZntchAI (wyżej na tej stronie).", "Konektory"); return; } // with AI off nothing connects
+            Tab? signIn = null;
+            try
+            {
+                if (!McpAuth.HasCredential(s.Name))
+                    await McpAuth.SignIn(s, url => { signIn = Main?.OpenSignInTab(url); return Task.CompletedTask; }, CancellationToken.None);
+                Mcp.Stop(s.Name);
+                using var c = await McpClient.Connect(s, CancellationToken.None);
+                Remember(s.Name, c.Tools.Select(t => t.Name).ToArray());
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { MessageBox.Show($"Nie udało się połączyć z „{s.Name}”: {ex.Message}", "Konektory"); }
+            finally { if (signIn != null) Main?.CloseSignInTab(signIn); }
+            Changed(s.Name);
+            Refresh();
+        }
+
+        // a row: logo, name, status, Połącz / Rozłącz, the switch; under it its tools with Pozwól / Pytaj / Nie
+        FrameworkElement Row(McpServer s)
+        {
+            bool remote = s.Url.Length > 0, connected = !remote || McpAuth.HasCredential(s.Name);
+            var row = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var host2 = remote && Uri.TryCreate(s.Url, UriKind.Absolute, out var u) ? u.Host : "";
+            FrameworkElement icon = Logos.Site(host2.StartsWith("connect.") ? host2[8..] : host2) is { } logo
+                ? new Image { Source = logo, Width = 22, Height = 22 }
+                : new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Child = new TextBlock { Text = s.Name[..1].ToUpperInvariant(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold } };
+            if (icon is Border b0) b0.SetResourceReference(Border.BackgroundProperty, "ZField");
+            icon.Margin = new Thickness(0, 0, 10, 0);
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            var on = new CheckBox { IsChecked = s.Enabled, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Włączony w ZntchAI" };
+            on.SetResourceReference(FrameworkElement.StyleProperty, "Switch");
+            System.Windows.Automation.AutomationProperties.SetName(on, $"Konektor {s.Name} włączony");
+            on.Click += (_, _) =>
+            {
+                var i = Settings.Current.McpServers.FindIndex(x => x.Name == s.Name);
+                if (i >= 0) Settings.Current.McpServers[i] = Settings.Current.McpServers[i] with { Enabled = on.IsChecked == true };
+                Changed(s.Name);
+            };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            if (remote)
+                actions.Children.Add(connected
+                    ? ChatRender.Pill("Rozłącz", $"Wyloguj ZntchAI z {s.Name} (usuwa token)", () => { Secrets.Delete(McpClient.SecretKey(s.Name)); Changed(s.Name); Refresh(); })
+                    : ChatRender.Pill("Połącz", $"Zaloguj ZntchAI do {s.Name}", () => Connect(s.Name)));
+            else
+                actions.Children.Add(ChatRender.Pill("Sprawdź", $"Uruchom {s.Name} i pobierz jego narzędzia", async () =>
+                {
+                    if (!Settings.Current.AiEnabled) { MessageBox.Show("Włącz najpierw ZntchAI.", "Konektory"); return; }
+                    try { using var c = await McpClient.Connect(s, CancellationToken.None); Remember(s.Name, c.Tools.Select(t => t.Name).ToArray()); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { MessageBox.Show($"„{s.Name}” nie działa: {ex.Message}", "Konektory"); }
+                    Refresh();
+                }));
+            actions.Children.Add(ChatRender.Pill("Usuń", $"Usuń konektor {s.Name}", () =>
+            {
+                Settings.Current.McpServers.RemoveAll(x => x.Name == s.Name);
+                Secrets.Delete(McpClient.SecretKey(s.Name));
+                var prefix = Mcp.ToolName(s.Name, ""); // its tools' permissions go too: a new one of the same name starts asking again
+                foreach (var k in Settings.Current.ToolPermissions.Keys.Where(k => k.StartsWith(prefix)).ToList()) Settings.Current.ToolPermissions.Remove(k);
+                Changed(s.Name);
+                Refresh();
+            }));
+            actions.Children.Add(on);
+            DockPanel.SetDock(icon, Dock.Left);
+            DockPanel.SetDock(actions, Dock.Right);
+            row.Children.Add(icon);
+            row.Children.Add(actions);
+            var text = new StackPanel();
+            var title = new TextBlock { Text = s.Name, FontWeight = FontWeights.SemiBold };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            text.Children.Add(title);
+            var tools = s.Tools ?? [];
+            var status = remote ? (connected ? $"Połączono · {tools.Length} narzędzi" : "Nie połączono") : $"Serwer lokalny · {tools.Length} narzędzi";
+            text.Children.Add(Muted($"{status} · {(remote ? host2 : s.Command)}", 11.5));
+            if (tools.Length > 0)
+            {
+                var list = new StackPanel { Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+                foreach (var t in tools)
+                {
+                    var r = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                    var seg = Segment(Mcp.ToolName(s.Name, t));
+                    DockPanel.SetDock(seg, Dock.Right);
+                    r.Children.Add(seg);
+                    var tn = new TextBlock { Text = t, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    tn.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+                    r.Children.Add(tn);
+                    list.Children.Add(r);
+                }
+                var toggle = ChatRender.Pill("Narzędzia i uprawnienia ▾", "Pozwól / Pytaj / Nie dla każdego narzędzia", () => list.Visibility = list.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
+                toggle.HorizontalAlignment = HorizontalAlignment.Left;
+                toggle.Margin = new Thickness(0, 6, 0, 0);
+                text.Children.Add(toggle);
+                text.Children.Add(list);
+            }
+            row.Children.Add(text);
+            return row;
+        }
+
+        Refresh();
+        return Card(host);
+    }
+
+    static void Remember(string server, string[] tools)
+    {
+        var list = Settings.Current.McpServers;
+        int i = list.FindIndex(x => x.Name == server);
+        if (i >= 0) { list[i] = list[i] with { Tools = tools }; Settings.Current.Save(); }
+    }
+
+    static (StackPanel Stack, Func<string, string, TextBox> Field) Form(string title)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = title, FontFamily = ChatRender.Display, FontSize = 18, FontWeight = FontWeights.SemiBold });
+        TextBox Field(string label, string hint)
+        {
+            stack.Children.Add(Label(label));
+            var box = new TextBox();
+            System.Windows.Automation.AutomationProperties.SetName(box, label);
+            stack.Children.Add(box);
+            if (hint.Length > 0) stack.Children.Add(Muted(hint, 11.5));
+            return box;
+        }
+        return (stack, Field);
+    }
+
+    static string? CheckName(string n) =>
+        !Mcp.ValidName(n) ? "Nazwa: litery, cyfry i „-”, do 30 znaków (np. composio)."
+        : Settings.Current.McpServers.Any(x => x.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) ? "Jest już konektor o tej nazwie." : null;
+
+    // "Dodaj własny konektor": a name and a URL (and, if the service gives one, a key instead of signing in)
+    static FrameworkElement RemoteForm(Action<string> saved, Action cancel)
+    {
+        var (stack, Field) = Form("Własny konektor");
+        var name = Field("Nazwa", "Np. composio.");
+        var url = Field("Adres URL konektora", "Np. https://connect.composio.dev/mcp");
+        stack.Children.Add(Label("Klucz API (opcjonalnie)"));
+        var key = new PasswordBox();
+        System.Windows.Automation.AutomationProperties.SetName(key, "Klucz API konektora");
+        stack.Children.Add(key);
+        stack.Children.Add(Muted("Zostaw puste, żeby zalogować się przyciskiem Połącz. Klucz trafia do Menedżera poświadczeń Windows.", 11.5));
+        var error = Muted("");
+        error.Foreground = Brushes.IndianRed;
+        stack.Children.Add(error);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        buttons.Children.Add(ChatRender.Pill("Dodaj i połącz", "Zapisz konektor i zaloguj się", () =>
+        {
+            var n = name.Text.Trim();
+            if (CheckName(n) is { } bad) { error.Text = bad; return; }
+            // a token travels only over HTTPS (plain http only to this computer)
+            if (!Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out var u) || !(u.Scheme == "https" || (u.Scheme == "http" && u.IsLoopback))) { error.Text = "Adres musi zaczynać się od https://"; return; }
+            if (key.Password.Length > 0) Secrets.Set(McpClient.SecretKey(n), key.Password);
+            Settings.Current.McpServers.Add(new McpServer(n, Url: u.AbsoluteUri));
+            saved(n);
+        }));
+        buttons.Children.Add(ChatRender.Pill("Anuluj", "Wróć do listy", cancel));
+        stack.Children.Add(buttons);
+        return stack;
+    }
+
+    static FrameworkElement LocalForm(Action saved, Action cancel)
+    {
+        var (stack, Field) = Form("Serwer lokalny (zaawansowane)");
+        var name = Field("Nazwa", "Np. playwright.");
+        var command = Field("Polecenie", "Np. npx @playwright/mcp@latest. Uruchamiane dopiero, gdy piszesz do ZntchAI; kończy się razem ze Znatch.");
+        stack.Children.Add(Label("Token (opcjonalnie)"));
+        var token = new PasswordBox();
+        System.Windows.Automation.AutomationProperties.SetName(token, "Token serwera lokalnego");
+        stack.Children.Add(token);
+        var env = Field("Zmienna środowiskowa tokena", "Np. GITHUB_PERSONAL_ACCESS_TOKEN: pod tą nazwą serwer dostanie token (z Menedżera poświadczeń).");
+        var error = Muted("");
+        error.Foreground = Brushes.IndianRed;
+        stack.Children.Add(error);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        buttons.Children.Add(ChatRender.Pill("Zapisz", "Zapisz serwer", () =>
+        {
+            var n = name.Text.Trim();
+            if (CheckName(n) is { } bad) { error.Text = bad; return; }
+            if (command.Text.Trim().Length == 0) { error.Text = "Podaj polecenie."; return; }
+            if (token.Password.Length > 0) Secrets.Set(McpClient.SecretKey(n), token.Password);
+            Settings.Current.McpServers.Add(new McpServer(n, command.Text.Trim(), TokenEnv: env.Text.Trim()));
+            saved();
+        }));
+        buttons.Children.Add(ChatRender.Pill("Anuluj", "Wróć do listy", cancel));
+        stack.Children.Add(buttons);
+        return stack;
+    }
+
     // ---------- agents: the list and the builder ----------
 
     public static FrameworkElement AgentsCard()
