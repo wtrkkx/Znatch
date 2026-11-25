@@ -76,6 +76,7 @@ public partial class App : Application
         Znatch.Agents.LinkPreview.SelfCheck();
         Znatch.Agents.Mcp.SelfCheck();
         Znatch.Agents.McpAuth.SelfCheck();
+        Znatch.Agents.Pictures.SelfCheck();
         SettingsFile.SelfCheck();
         Secrets.SelfCheck();
         Znatch.Agents.Danger.SelfCheck();

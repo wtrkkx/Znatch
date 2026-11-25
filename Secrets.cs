@@ -35,7 +35,18 @@ public static class Secrets
     [DllImport("advapi32.dll")]
     static extern void CredFree(IntPtr p);
 
+    // one credential holds 2560 bytes (1280 characters); a longer secret (a sign-in token) goes in parts: target, target#1, …
+    const int Part = 1200;
+
     public static bool Set(string target, string secret)
+    {
+        Delete(target);
+        for (int i = 0, n = 0; i < Math.Max(secret.Length, 1); i += Part, n++)
+            if (!SetOne(n == 0 ? target : $"{target}#{n}", secret.Substring(i, Math.Min(Part, secret.Length - i)))) { Delete(target); return false; }
+        return true;
+    }
+
+    static bool SetOne(string target, string secret)
     {
         var bytes = Encoding.Unicode.GetBytes(secret);
         var blob = Marshal.AllocHGlobal(bytes.Length);
@@ -58,6 +69,14 @@ public static class Secrets
 
     public static string? Get(string target)
     {
+        if (GetOne(target) is not { } first) return null;
+        var sb = new StringBuilder(first);
+        for (int n = 1; GetOne($"{target}#{n}") is { } more; n++) sb.Append(more);
+        return sb.ToString();
+    }
+
+    static string? GetOne(string target)
+    {
         if (!CredRead(target, Generic, 0, out var p)) return null;
         try
         {
@@ -69,14 +88,22 @@ public static class Secrets
 
     public static bool Has(string target) => Get(target) != null;
 
-    public static void Delete(string target) => CredDelete(target, Generic, 0);
+    public static void Delete(string target)
+    {
+        CredDelete(target, Generic, 0);
+        for (int n = 1; CredDelete($"{target}#{n}", Generic, 0); n++) { }
+    }
 
     [Conditional("DEBUG")]
     public static void SelfCheck()
     {
         const string t = "Znatch/SelfCheck";
         Debug.Assert(Set(t, "zażółć-123") && Get(t) == "zażółć-123", "a secret comes back from Credential Manager");
+        var longOne = new string('x', 3000) + "koniec";
+        Debug.Assert(Set(t, longOne) && Get(t) == longOne, "a long secret (a sign-in token) comes back whole");
+        Set(t, "krótki");
+        Debug.Assert(Get(t) == "krótki", "a shorter one replaces all the parts");
         Delete(t);
-        Debug.Assert(Get(t) == null, "a deleted secret is gone");
+        Debug.Assert(Get(t) == null, "a deleted secret is gone"); 
     }
 }

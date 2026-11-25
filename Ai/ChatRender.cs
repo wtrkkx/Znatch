@@ -70,6 +70,18 @@ public static class ChatRender
             bubble.BorderThickness = new Thickness(1);
         }
         var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
+        if (line.Thumbs is { Count: > 0 } thumbs)
+        {
+            var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 4) };
+            foreach (var t in thumbs)
+                try
+                {
+                    var img = new Image { Source = Pictures.Load(Convert.FromBase64String(t), 0), MaxWidth = 140, MaxHeight = 110, Stretch = Stretch.Uniform };
+                    row.Children.Add(new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Margin = new Thickness(4, 0, 0, 0), Child = img });
+                }
+                catch (Exception ex) when (ex is FormatException or NotSupportedException or System.IO.IOException) { }
+            stack.Children.Add(row);
+        }
         stack.Children.Add(bubble);
         if (!line.Mine)
         {

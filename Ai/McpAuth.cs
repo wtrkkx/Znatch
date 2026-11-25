@@ -38,7 +38,8 @@ public static class McpAuth
         if (!raw.StartsWith('{')) return raw; // an API key pasted by hand
         var t = Saved(server);
         if (t == null) return null;
-        if (t.Expires > DateTime.UtcNow.AddMinutes(1) || t.Refresh == null) return t.Access;
+        if (t.Expires > DateTime.UtcNow.AddMinutes(1)) return t.Access;
+        if (t.Refresh == null) { Secrets.Delete(McpClient.SecretKey(server)); return null; } // ran out, nothing to renew it with
         return (await Refresh(server, t, ct))?.Access ?? t.Access;
     }
 
@@ -52,9 +53,11 @@ public static class McpAuth
         try
         {
             using var resp = await Http.PostAsync(t.TokenEndpoint, new FormUrlEncodedContent(form), ct);
+            // refused (expired or revoked): the connector shows "Nie połączono" and asks to sign in again
+            if ((int)resp.StatusCode is >= 400 and < 500) { Secrets.Delete(McpClient.SecretKey(server)); return null; }
             if (!resp.IsSuccessStatusCode) return null;
             var fresh = Parse(await resp.Content.ReadAsStringAsync(ct), t with { Refresh = t.Refresh });
-            Secrets.Set(McpClient.SecretKey(server), JsonSerializer.Serialize(fresh));
+            if (!Secrets.Set(McpClient.SecretKey(server), JsonSerializer.Serialize(fresh))) return null;
             return fresh;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException) { return null; }
@@ -74,17 +77,27 @@ public static class McpAuth
     {
         var mcp = new Uri(server.Url);
         // 1. where to sign in: the resource's metadata names its authorization server
-        var prm = await Json(await ResourceMetadataUrl(mcp, ct), ct)
+        var (metaUrl, wantScope) = await Challenge(mcp, ct);
+        var prm = await Json(metaUrl, ct)
                   ?? await Json(new Uri(mcp, "/.well-known/oauth-protected-resource" + mcp.AbsolutePath.TrimEnd('/')), ct)
                   ?? await Json(new Uri(mcp, "/.well-known/oauth-protected-resource"), ct);
-        var issuer = prm?["authorization_servers"]?[0]?.GetValue<string>() ?? mcp.GetLeftPart(UriPartial.Authority);
         var resource = prm?["resource"]?.GetValue<string>() ?? server.Url;
+        // the metadata must be about this very address, or a server could get a token meant for another service
+        if (!Uri.TryCreate(resource, UriKind.Absolute, out var ru) || ru.GetLeftPart(UriPartial.Authority) != mcp.GetLeftPart(UriPartial.Authority)
+            || !mcp.AbsolutePath.TrimEnd('/').StartsWith(ru.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal))
+            throw new IOException("metadane serwera wskazują inny adres");
+        var issuer = Secure(prm?["authorization_servers"]?[0]?.GetValue<string>() ?? mcp.GetLeftPart(UriPartial.Authority));
         var iss = new Uri(issuer);
-        var asm = await Json(new Uri(iss, "/.well-known/oauth-authorization-server" + iss.AbsolutePath.TrimEnd('/')), ct)
-                  ?? await Json(new Uri(iss, "/.well-known/oauth-authorization-server"), ct)
-                  ?? await Json(new Uri(iss, "/.well-known/openid-configuration"), ct)
+        var path = iss.AbsolutePath.TrimEnd('/');
+        var asm = (path.Length > 0
+                      ? await Json(new Uri(iss, "/.well-known/oauth-authorization-server" + path), ct)
+                        ?? await Json(new Uri(iss, "/.well-known/openid-configuration" + path), ct)
+                        ?? await Json(new Uri(issuer.TrimEnd('/') + "/.well-known/openid-configuration"), ct)
+                      : await Json(new Uri(iss, "/.well-known/oauth-authorization-server"), ct)
+                        ?? await Json(new Uri(iss, "/.well-known/openid-configuration"), ct))
                   ?? throw new IOException("serwer nie podaje, gdzie się logować");
-        string authorize = Need(asm, "authorization_endpoint"), tokenUrl = Need(asm, "token_endpoint");
+        if (asm["issuer"]?.GetValue<string>() is { } named && named.TrimEnd('/') != issuer.TrimEnd('/')) throw new IOException("metadane logowania są o innym serwerze");
+        string authorize = Secure(Need(asm, "authorization_endpoint")), tokenUrl = Secure(Need(asm, "token_endpoint"));
 
         // 2. a one-time listener for the answer, on this computer only
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -95,7 +108,7 @@ public static class McpAuth
 
             // 3. Znatch introduces itself (dynamic client registration)
             string clientId; string? secret = null;
-            if (asm["registration_endpoint"]?.GetValue<string>() is { } reg)
+            if (asm["registration_endpoint"]?.GetValue<string>() is { } regRaw && Secure(regRaw) is var reg)
             {
                 var body = new JsonObject
                 {
@@ -117,7 +130,11 @@ public static class McpAuth
             var verifier = Base64Url(RandomNumberGenerator.GetBytes(48));
             var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
             var state = Base64Url(RandomNumberGenerator.GetBytes(24));
-            var scopes = asm["scopes_supported"] is JsonArray sc && sc.Any(x => x?.GetValue<string>() == "offline_access") ? "offline_access" : null;
+            // what the server asks for (its 401, else its metadata), plus offline_access for a refresh token when offered
+            var scopeList = (wantScope ?? (prm?["scopes_supported"] is JsonArray ps ? string.Join(' ', ps.Select(x => x?.GetValue<string>())) : ""))
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (asm["scopes_supported"] is JsonArray sc && sc.Any(x => x?.GetValue<string>() == "offline_access") && !scopeList.Contains("offline_access")) scopeList.Add("offline_access");
+            var scopes = scopeList.Count > 0 ? string.Join(' ', scopeList) : null;
             var url = authorize + (authorize.Contains('?') ? "&" : "?") + string.Join("&", new Dictionary<string, string?>
             {
                 ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["code_challenge"] = challenge,
@@ -138,27 +155,33 @@ public static class McpAuth
             var text = await tok.Content.ReadAsStringAsync(ct);
             if (!tok.IsSuccessStatusCode) throw new IOException($"token: HTTP {(int)tok.StatusCode}");
             var token = Parse(text, new Token("", null, DateTime.UtcNow, tokenUrl, clientId, secret, resource));
-            Secrets.Set(McpClient.SecretKey(server.Name), JsonSerializer.Serialize(token));
+            if (!Secrets.Set(McpClient.SecretKey(server.Name), JsonSerializer.Serialize(token))) throw new IOException("nie udało się zapisać tokenu w Menedżerze poświadczeń");
         }
         finally { listener.Stop(); }
     }
 
-    // the 401's WWW-Authenticate names the resource metadata
-    static async Task<Uri?> ResourceMetadataUrl(Uri mcp, CancellationToken ct)
+    // the 401's WWW-Authenticate names the resource metadata and, sometimes, the scopes it wants
+    static async Task<(Uri? Meta, string? Scope)> Challenge(Uri mcp, CancellationToken ct)
     {
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, mcp) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
             using var resp = await Http.SendAsync(req, ct);
             var header = resp.Headers.WwwAuthenticate.ToString();
-            return Regex.Match(header, "resource_metadata=\"([^\"]+)\"") is { Success: true } m && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out var u) ? u : null;
+            var meta = Regex.Match(header, "resource_metadata=\"([^\"]+)\"") is { Success: true } m && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out var u) ? u : null;
+            var scope = Regex.Match(header, "scope=\"([^\"]+)\"") is { Success: true } s ? s.Groups[1].Value : null;
+            return (meta, scope);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (null, null); }
     }
+
+    // OAuth only over TLS (plain http only on this computer)
+    static string Secure(string u) =>
+        Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || (x.Scheme == "http" && x.IsLoopback)) ? u : throw new IOException("wymagany https: " + u);
 
     static async Task<JsonNode?> Json(Uri? url, CancellationToken ct)
     {
-        if (url == null || url.Scheme is not ("https" or "http")) return null;
+        if (url == null || !(url.Scheme == "https" || (url.Scheme == "http" && url.IsLoopback))) return null;
         try
         {
             using var resp = await Http.GetAsync(url, ct);
@@ -177,10 +200,14 @@ public static class McpAuth
             using var client = await listener.AcceptTcpClientAsync(ct);
             using var stream = client.GetStream();
             var reader = new StreamReader(stream, Encoding.ASCII);
-            var first = await reader.ReadLineAsync(ct) ?? "";
+            using var quick = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            quick.CancelAfter(TimeSpan.FromSeconds(5)); // a connection that says nothing doesn't hold the sign-in
+            string first;
+            try { first = await reader.ReadLineAsync(quick.Token) ?? ""; }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { continue; }
             var m = Regex.Match(first, @"^GET /callback\?(\S+) HTTP");
             var q = m.Success ? m.Groups[1].Value.Split('&').Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
-                                 .ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1].Replace('+', ' '))) : [];
+                                 .GroupBy(p => p[0]).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First()[1].Replace('+', ' '))) : [];
             bool ok = q.TryGetValue("state", out var s) && s == state && q.TryGetValue("code", out _);
             var html = ok ? "<h2>Połączono z Znatch.</h2><p>Możesz zamknąć tę kartę.</p>"
                           : q.TryGetValue("error", out var err) ? $"<h2>Nie połączono</h2><p>{WebUtility.HtmlEncode(err)}</p>" : "<h2>Nieprawidłowa odpowiedź</h2>";
@@ -189,7 +216,7 @@ public static class McpAuth
             await stream.WriteAsync(head, ct);
             await stream.WriteAsync(bytes, ct);
             if (ok) return q["code"];
-            if (q.TryGetValue("error", out var e2)) throw new IOException("logowanie: " + e2);
+            if (q.TryGetValue("state", out var s2) && s2 == state && q.TryGetValue("error", out var e2)) throw new IOException("logowanie: " + e2);
         }
     }
 

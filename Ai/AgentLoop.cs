@@ -26,9 +26,9 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
     }
 
     // runs until the model answers without a tool call, a limit is hit or the run is stopped
-    public async Task<string> Send(string userText, AgentRun run)
+    public async Task<string> Send(string userText, AgentRun run, IReadOnlyList<Picture>? pictures = null)
     {
-        _messages.Add(new BetaUserMessageParam { Content = userText });
+        _messages.Add(UserMessage(userText, pictures ?? []));
         TokensUsed = 0; // the limit is per request (every step resends the conversation)
         var toolUnions = new List<BetaToolUnion>();
         foreach (var t in tools) toolUnions.Add(ToTool(t));
@@ -129,6 +129,24 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
         });
         string haiku = Body(StepModel), opus = Body("claude-opus-5-5");
         return haiku.Contains("disabled") && !opus.Contains("thinking");
+    }
+
+    // your words, with your pictures in front of them (image blocks, base64: no upload needed)
+    public static BetaUserMessageParam UserMessage(string text, IReadOnlyList<Picture> pictures)
+    {
+        if (pictures.Count == 0) return new BetaUserMessageParam { Content = text };
+        var blocks = new List<BetaContentBlockParam>();
+        foreach (var p in pictures)
+            blocks.Add(new BetaImageBlockParam { Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(p.Data), MediaType = p.Mime == "image/png" ? MediaType.ImagePng : MediaType.ImageJpeg } });
+        blocks.Add(new BetaTextBlockParam { Text = text });
+        return new BetaUserMessageParam { Content = blocks };
+    }
+
+    // a request with a picture carries an image block (smoke test, no API call)
+    public static bool PictureCheck(Picture p)
+    {
+        var json = JsonSerializer.Serialize(UserMessage("co to?", [p]));
+        return json.Contains("\"image\"") && json.Contains("\"base64\"") && json.Contains(p.Mime) && json.Contains("co to?");
     }
 
     static BetaToolUnion ToTool(ToolDef t)

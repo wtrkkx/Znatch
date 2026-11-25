@@ -86,6 +86,7 @@ public sealed class ZntchChat : Border, IAskSurface
         _input.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; Send(); }
+            else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && PastePicture()) e.Handled = true; // text pastes as before
             else if (e.Key == Key.Escape && ZntchBrain.Running) { ZntchBrain.Stop(); e.Handled = true; }
         };
         _input.Background = Brushes.Transparent;
@@ -97,8 +98,20 @@ public sealed class ZntchChat : Border, IAskSurface
         right.Children.Add(_send);
         DockPanel.SetDock(right, Dock.Right);
         var inputRow = new DockPanel();
+        var clip = Round("\uE723", "Dodaj obraz (albo wklej Ctrl+V, albo przeciągnij tutaj)", PickPictures, 30);
+        clip.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(clip, Dock.Left);
+        inputRow.Children.Add(clip);
         inputRow.Children.Add(right);
         inputRow.Children.Add(_input);
+        // pictures: dropped on the box, or pasted (Ctrl+V with a picture on the clipboard)
+        _input.AllowDrop = true;
+        _input.PreviewDragOver += (_, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.Bitmap)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
+        _input.PreviewDrop += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { foreach (var f in files) AddPicture(Pictures.FromFile(f)); e.Handled = true; }
+            else if (e.Data.GetData(DataFormats.Bitmap) is System.Windows.Media.Imaging.BitmapSource b) { AddPicture(Pictures.From(b)); e.Handled = true; }
+        };
         var inputBox = new Border { CornerRadius = new CornerRadius(18), Margin = new Thickness(12, 8, 12, 6), Padding = new Thickness(2, 2, 4, 2), Child = inputRow, BorderThickness = new Thickness(1) };
         inputBox.SetResourceReference(BackgroundProperty, "ZField");
         inputBox.SetResourceReference(BorderBrushProperty, "ZEdge");
@@ -112,7 +125,7 @@ public sealed class ZntchChat : Border, IAskSurface
         foot.Children.Add(_cost);
 
         var inner = _inner;
-        foreach (var (el, dock) in new (UIElement, Dock)[] { (head, Dock.Top), (_previewBox, Dock.Top), (_agents, Dock.Top), (foot, Dock.Bottom), (inputBox, Dock.Bottom), (_about, Dock.Bottom), (_askCard, Dock.Bottom), (_choiceCard, Dock.Bottom) })
+        foreach (var (el, dock) in new (UIElement, Dock)[] { (head, Dock.Top), (_previewBox, Dock.Top), (_agents, Dock.Top), (foot, Dock.Bottom), (inputBox, Dock.Bottom), (_thumbs, Dock.Bottom), (_about, Dock.Bottom), (_askCard, Dock.Bottom), (_choiceCard, Dock.Bottom) })
         {
             DockPanel.SetDock(el, dock);
             inner.Children.Add(el);
@@ -335,13 +348,71 @@ public sealed class ZntchChat : Border, IAskSurface
     {
         var text = _input.Text.Trim();
         if (ZntchBrain.Running) return;
-        if (text.Length == 0 && _aboutContext == null) return;
-        if (text.Length == 0) text = "Streść to krótko.";
+        if (text.Length == 0 && _aboutContext == null && _pictures.Count == 0) return;
+        if (text.Length == 0 && _aboutContext != null) text = "Streść to krótko.";
         _input.Clear();
         var context = _aboutContext;
+        var pictures = _pictures.ToList();
         SetAbout(null, null);
-        _ = ZntchBrain.Send(text, context: context);
+        _pictures.Clear();
+        RenderThumbs();
+        _ = ZntchBrain.Send(text, context: context, pictures: pictures);
     }
+
+    // ---------- pictures to send ----------
+
+    readonly List<Picture> _pictures = [];
+    readonly WrapPanel _thumbs = new() { Margin = new Thickness(14, 6, 14, 0) };
+    internal int PictureCount => _pictures.Count; // for the smoke test
+
+    void PickPictures()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Filter = "Obrazy|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp" };
+        if (d.ShowDialog(Window.GetWindow(this)) == true) foreach (var f in d.FileNames) AddPicture(Pictures.FromFile(f));
+    }
+
+    internal bool PastePicture()
+    {
+        try
+        {
+            // copied cells (Excel, OneNote) carry text and a picture of it: the text wins
+            if (!Clipboard.ContainsText() && Clipboard.ContainsImage() && Clipboard.GetImage() is { } img) { AddPicture(Pictures.From(img)); return true; }
+            if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList().Cast<string>().Where(f => Pictures.Extensions.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())).ToList() is { Count: > 0 } files)
+            { foreach (var f in files) AddPicture(Pictures.FromFile(f)); return true; }
+        }
+        catch (System.Runtime.InteropServices.COMException) { } // the clipboard is busy: an ordinary paste
+        return false;
+    }
+
+    internal void AddPicture(Picture? p)
+    {
+        if (p == null) { _cost.Text = "Tego obrazu nie da się dodać (format albo rozmiar)."; return; }
+        if (_pictures.Count >= Pictures.MaxCount) { _cost.Text = $"Najwyżej {Pictures.MaxCount} obrazów w jednej wiadomości."; return; }
+        _pictures.Add(p);
+        RenderThumbs();
+        _input.Focus();
+    }
+
+    void RenderThumbs()
+    {
+        _thumbs.Children.Clear();
+        foreach (var p in _pictures.ToList())
+        {
+            var img = new Image { Source = Pictures.Load(p.Data, 120), Height = 56, MaxWidth = 90, Stretch = Stretch.UniformToFill };
+            var remove = Round("\uE711", "Usuń obraz", () => { _pictures.Remove(p); RenderThumbs(); }, 20);
+            remove.HorizontalAlignment = HorizontalAlignment.Right;
+            remove.VerticalAlignment = VerticalAlignment.Top;
+            remove.Margin = new Thickness(0, 2, 2, 0);
+            if (remove.Content is Border face) face.SetResourceReference(Border.BackgroundProperty, "ZField");
+            var cell = new Grid { Margin = new Thickness(0, 0, 6, 0) };
+            cell.Children.Add(new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Child = img, BorderThickness = new Thickness(1) });
+            cell.Children.Add(remove);
+            _thumbs.Children.Add(cell);
+        }
+        _thumbs.Visibility = _pictures.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void RemovePicture(int i) { if (i < _pictures.Count) { _pictures.RemoveAt(i); RenderThumbs(); } }
 
     void OnChanged() => Dispatcher.InvokeAsync(() =>
     {

@@ -11,6 +11,7 @@ public sealed record ChatLine(string Who, string Text)
     public bool IsStep => Who == "krok";
     public bool IsPage => Who == "strona";
     public string? Url { get; init; }
+    public List<string>? Thumbs { get; init; } // small previews of the pictures you sent (base64 JPEG, a few KB each)
     public string? TabId { get; init; }
 }
 
@@ -73,13 +74,14 @@ public static class ZntchBrain
                                      (Settings.Current.AgentPlanner.Length > 0 ? " · plan: Opus" : "");
 
     // sends a request; agent: a sub-agent's name (scheduled jobs); context: what it's about (a tab, a selection), for the model only
-    public static async Task Send(string text, string? agent = null, string? context = null)
+    public static async Task Send(string text, string? agent = null, string? context = null, IReadOnlyList<Picture>? pictures = null)
     {
         text = text.Trim();
+        if (text.Length == 0 && pictures is { Count: > 0 }) text = "Co jest na tym obrazie?";
         if (text.Length == 0 || Running || !Settings.Current.AiEnabled || _main is not { } main) return;
         var key = Secrets.Get(Secrets.ApiKey);
         if (key == null) { Add(Name, "Najpierw wklej klucz API z Claude Console w Ustawienia → ZntchAI."); return; }
-        Add("ty", text);
+        Add(new ChatLine("ty", text) { Thumbs = pictures is { Count: > 0 } ? [.. pictures.Select(Pictures.Thumb)] : null });
         if (_chat.Title == "Nowa rozmowa") _chat = _chat with { Title = text.Length > 40 ? text[..40] + "…" : text };
         _stopper = new CancellationTokenSource();
         Started = DateTime.Now;
@@ -108,8 +110,9 @@ public static class ZntchBrain
             };
             if (Home is { } home) { run.HomeTab = home; run.Opened.Add(home); }
             foreach (var h in main.AgentHosts()) run.AllowedHosts.Add(h);
-            var answer = await (await Loop(key, run.Token)).Send(text, run);
+            var answer = await (await Loop(key, run.Token)).Send(text, run, pictures);
             if (answer.StartsWith('(')) Add(Name, answer);
+            if (pictures is { Count: > 0 }) _loop = null; // the next message starts from the text: pictures aren't resent every time
         }
         catch (OperationCanceledException)
         {
@@ -162,7 +165,8 @@ public static class ZntchBrain
         var tools = MainWindow.AgentTools.Append(SubAgents.DelegateTool()).Append(SubAgents.CreateAgentTool).Append(AskUserTool).Concat(mcp)
             .Where(t => Permissions.Of(t.Name) != Permissions.Deny).ToList(); // switched off = the model never sees it
         var loop = new AgentLoop(key, SystemPrompt(), tools, s.AgentModel, s.AgentPlanner);
-        loop.Seed(_chat.Lines.Where(x => !x.IsStep && !x.IsPage).SkipLast(1).Select(x => (x.Mine, x.Text)));
+        loop.Seed(_chat.Lines.Where(x => !x.IsStep && !x.IsPage).SkipLast(1)
+            .Select(x => (x.Mine, x.Thumbs is { Count: > 0 } t ? $"{x.Text}\n(dołączono {t.Count} obraz(y); już ich nie widzisz)" : x.Text)));
         _loop = loop;
         _loopModel = s.AgentModel + "|" + s.AgentPlanner;
         return loop;

@@ -128,6 +128,7 @@ public static class ZntchConfig
     // ---------- Konektory: MCP servers, the way Claude shows them ----------
 
     static MainWindow? Main => Application.Current?.MainWindow as MainWindow;
+    static bool _connecting; // one sign-in at a time
 
     public static FrameworkElement McpCard()
     {
@@ -160,17 +161,32 @@ public static class ZntchConfig
         {
             if (Settings.Current.McpServers.FirstOrDefault(x => x.Name == name) is not { Url.Length: > 0 } s) return;
             if (!Settings.Current.AiEnabled) { MessageBox.Show("Włącz najpierw ZntchAI (wyżej na tej stronie).", "Konektory"); return; } // with AI off nothing connects
+            if (_connecting) return;
+            _connecting = true;
             Tab? signIn = null;
+            using var cancel = new CancellationTokenSource();
             try
             {
                 if (!McpAuth.HasCredential(s.Name))
-                    await McpAuth.SignIn(s, url => { signIn = Main?.OpenSignInTab(url); return Task.CompletedTask; }, CancellationToken.None);
+                    await McpAuth.SignIn(s, url =>
+                    {
+                        signIn = Main?.OpenSignInTab(url);
+                        // closing the login tab is a "no": the sign-in stops at once
+                        if (signIn != null) signIn.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Tab.Closing) && signIn.Closing) cancel.Cancel(); };
+                        return Task.CompletedTask;
+                    }, cancel.Token);
                 Mcp.Stop(s.Name);
                 using var c = await McpClient.Connect(s, CancellationToken.None);
                 Remember(s.Name, c.Tools.Select(t => t.Name).ToArray());
             }
+            catch (OperationCanceledException) { } // you closed the login tab
+            catch (TimeoutException) { MessageBox.Show($"Logowanie do „{s.Name}” trwało za długo. Spróbuj jeszcze raz.", "Konektory"); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { MessageBox.Show($"Nie udało się połączyć z „{s.Name}”: {ex.Message}", "Konektory"); }
-            finally { if (signIn != null) Main?.CloseSignInTab(signIn); }
+            finally
+            {
+                _connecting = false;
+                if (signIn is { Closing: false }) Main?.CloseSignInTab(signIn);
+            }
             Changed(s.Name);
             Refresh();
         }

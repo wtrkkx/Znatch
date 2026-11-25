@@ -622,6 +622,20 @@ public partial class MainWindow
             await Task.Delay(600);
             Shot("ui-zntch-choice.png");
             _zntch.Pick(1);
+            var pic = BitmapSource.Create(64, 48, 96, 96, PixelFormats.Bgr24, null, Enumerable.Repeat((byte)200, 64 * 48 * 3).ToArray(), 64 * 3);
+            TryClipboard(() => Clipboard.SetImage(pic));
+            Check("Ctrl+V of a picture adds it above the input", _zntch.PastePicture() && _zntch.PictureCount == 1);
+            var big = BitmapSource.Create(3000, 2000, 96, 96, PixelFormats.Bgr24, null, new byte[3000 * 3 * 2000], 3000 * 3);
+            _zntch.AddPicture(Znatch.Agents.Pictures.From(big));
+            await Task.Delay(300);
+            Shot("ui-zntch-pictures.png");
+            _zntch.RemovePicture(1);
+            Check("× removes a picture", _zntch.PictureCount == 1);
+            var sent = Znatch.Agents.Pictures.From(pic)!;
+            Check("a request with a picture carries an image block (base64)", Znatch.Agents.AgentLoop.PictureCheck(sent));
+            var thumbLine = new Znatch.Agents.ChatLine("ty", "co to?") { Thumbs = [Znatch.Agents.Pictures.Thumb(sent)] };
+            Check($"the history keeps only a small preview ({thumbLine.Thumbs[0].Length / 1024} KB)", thumbLine.Thumbs[0].Length < 20_000 && JsonSerializer.Serialize(thumbLine).Contains("Thumbs"));
+            _zntch.RemovePicture(0);
             Check("a question shows answers to click, like Claude's", asked2.IsCompleted && asked2.Result == "Sprawdź OpenRouter" && !_zntch.Choosing);
             var pasted = string.Join("\n", Enumerable.Range(1, 60).Select(i => $"* reklamy{i}.example.com"));
             if (TryClipboard(() => Clipboard.SetText(pasted))) { _zntch.Input.Clear(); _zntch.Input.Paste(); }
