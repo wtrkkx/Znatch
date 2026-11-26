@@ -95,6 +95,7 @@ public static class ZntchBrain
             run = new AgentRun(_stopper)
             {
                 OwnTab = true,
+                AutoSites = Mode != Modes.Default,
                 Run = (n, i, r) => n switch
                 {
                     "delegate" => Delegate(key, i, r),
@@ -244,7 +245,7 @@ public static class ZntchBrain
             ? t.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => MainWindow.AgentTools.Any(d => d.Name == x)).Distinct().ToArray() : [];
         if (name.Length == 0 || tools.Length == 0) return new ToolResult("Potrzebna nazwa i co najmniej jedno narzędzie z listy.", Error: true);
         var model = Models.All.Any(m => m.Id == Get("model")) ? Get("model") : "claude-haiku-5-5";
-        var def = new AgentDef(name, Get("description"), model, tools, 15, 150_000, Get("instructions"));
+        var def = new AgentDef(name, Get("description"), model, tools, 15, Get("instructions"));
         var role = def.Role.Length > 1500 ? def.Role[..1500] + "…" : def.Role;
         var replaces = AgentDefs.Find(name) != null ? "\nZastąpi istniejącego agenta o tej nazwie." : "";
         if (!await run.Ask($"Utworzyć agenta „{name}”?\n{def.Description}\nNarzędzia: {string.Join(", ", tools)}\nModel: {Models.Of(model).Label}\nInstrukcje:\n{role}{replaces}"))

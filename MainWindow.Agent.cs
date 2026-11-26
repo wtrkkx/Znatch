@@ -88,6 +88,7 @@ public partial class MainWindow
         if (u.Scheme == "about") return true;
         if (u.Scheme is not ("http" or "https")) return false;
         if (Allowed(run, u.Host)) return true;
+        if (run.AutoSites) { run.AllowedHosts.Add(Bare(u.Host)); return true; } // Auto: redirects and links to new sites go through too
         run.Blocked = Bare(u.Host);
         return false;
     }
@@ -331,6 +332,7 @@ public partial class MainWindow
     {
         host = Bare(host);
         if (Allowed(run, host)) return true;
+        if (run.AutoSites) { run.AllowedHosts.Add(host); run.Step($"nowa strona (Auto): {host}"); return true; }
         if (!await run.Ask($"Wejść na nową stronę: {host}?")) return false;
         run.AllowedHosts.Add(host);
         return true;

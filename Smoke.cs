@@ -463,6 +463,10 @@ public partial class MainWindow
             Check("list_tabs gives ids, no private tabs", lst.Text.Contains(t.Id) && !_tabs.Where(x => x.Private).Any(x => lst.Text.Contains(x.Id)));
             var link = await RunAgentTool("click", J("{\"ref\":1}"), run);
             Check($"a link to a new site asks first ({asked.LastOrDefault()})", link.Error && asked.Count == 1 && asked[0].Contains("iana.org"));
+            var autoAsked = 0;
+            var auto = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { AutoSites = true, Run = RunAgentTool, Ask = _ => { autoAsked++; return Task.FromResult(false); } };
+            Check("Auto mode: a new site opens without asking", await AllowHost(auto, "example.net") && autoAsked == 0 && Allowed(auto, "example.net"));
+            Check("ZntchAI's own chime is built in (no Windows sound)", Application.GetResourceStream(new Uri("pack://application:,,,/Assets/sounds/zntch-ask.wav"))?.Stream.Length > 10_000);
             var opened = await RunAgentTool("open_tab", J("{\"url\":\"https://news.ycombinator.com/\"}"), run);
             Check("opening a new site asks first", opened.Error && asked.Count == 2);
             await t.View!.CoreWebView2.ExecuteScriptAsync("document.body.insertAdjacentHTML('beforeend','<form><input type=password id=pw value=tajne123><button>Zapłać</button></form>')");
@@ -618,7 +622,7 @@ public partial class MainWindow
             var ogCard = await Znatch.Agents.LinkPreview.Get("https://example.com/");
             Check($"a link gets a Discord-style card ({ogCard?.Title})", ogCard?.Title == "Example Domain");
 
-            var own = new Znatch.Agents.AgentDef("tester-cen", "Sprawdza ceny", "claude-sonnet-5-5", ["open_tab", "read_page"], 9, 150_000, "Jesteś testerem cen.");
+            var own = new Znatch.Agents.AgentDef("tester-cen", "Sprawdza ceny", "claude-sonnet-5-5", ["open_tab", "read_page"], 9, "Jesteś testerem cen.");
             Znatch.Agents.AgentDefs.Save(own);
             var ownBack = Znatch.Agents.AgentDefs.Find("tester-cen");
             Check("your own agent is saved as Markdown and read back (model id kept)", ownBack is { Model: "claude-sonnet-5-5", MaxSteps: 9 } && ownBack.Tools.SequenceEqual(own.Tools) && Znatch.Agents.AgentDefs.IsOwn("tester-cen"));

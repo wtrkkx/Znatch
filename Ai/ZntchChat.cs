@@ -192,7 +192,7 @@ public sealed class ZntchChat : Border, IAskSurface
             }
             b.ToolTip = m switch
             {
-                ZntchBrain.Modes.Auto => "Auto: narzędzia ustawione na „Pytaj” działają bez pytania; płatności, formularze i nowe strony nadal pytają",
+                ZntchBrain.Modes.Auto => "Auto: wchodzi na nowe strony i używa narzędzi „Pytaj” bez pytania; płatności, formularze i usuwanie nadal pytają",
                 ZntchBrain.Modes.Bypass => "Bypass: nie pyta o nic, także o płatności i wysyłanie (do zamknięcia Znatch)",
                 _ => "Domyślne: pyta tak, jak ustawiono w uprawnieniach",
             };
@@ -203,7 +203,7 @@ public sealed class ZntchChat : Border, IAskSurface
             foreach (var (mode, desc) in new[]
             {
                 (ZntchBrain.Modes.Default, "pyta tak, jak w uprawnieniach"),
-                (ZntchBrain.Modes.Auto, "„Pytaj” bez pytania; ryzykowne nadal pytają"),
+                (ZntchBrain.Modes.Auto, "strony i „Pytaj” bez pytania; płatności nadal pytają"),
                 (ZntchBrain.Modes.Bypass, "nie pyta o nic, także o płatności"),
             })
             {
@@ -557,7 +557,7 @@ public sealed class ZntchChat : Border, IAskSurface
         _always.Visibility = offerAlways ? Visibility.Visible : Visibility.Collapsed;
         _askCard.Visibility = Visibility.Visible;
         Motion.Enter(_askCard);
-        System.Media.SystemSounds.Asterisk.Play();
+        Chime.Play();
         return _ask.Task;
     }
 
@@ -611,7 +611,7 @@ public sealed class ZntchChat : Border, IAskSurface
         _choiceCard.SetResourceReference(BorderBrushProperty, "ZAccent");
         _choiceCard.Visibility = Visibility.Visible;
         Motion.Enter(_choiceCard);
-        System.Media.SystemSounds.Asterisk.Play();
+        Chime.Play();
         return _choice.Task;
     }
 

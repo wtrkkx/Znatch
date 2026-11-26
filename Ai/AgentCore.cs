@@ -17,7 +17,8 @@ public sealed class AgentRun(CancellationTokenSource stop)
 {
     public CancellationToken Token => stop.Token;
     public int MaxSteps { get; init; } = 25;
-    public long MaxTokens { get; init; } = 400_000;
+    // no token limit: a task runs until done; the daily cost limit in Settings is what guards the money
+    public bool AutoSites { get; init; } // Auto or Bypass mode: new sites open without asking (payments, forms, deleting still ask)
     public bool AllowAdvisor { get; init; } = true;
     public HashSet<string> Tools { get; init; } = []; // empty = all
     public HashSet<string> AllowedHosts { get; } = new(StringComparer.OrdinalIgnoreCase);

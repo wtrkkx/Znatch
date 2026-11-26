@@ -435,7 +435,7 @@ public static class ZntchConfig
             var tools = checks.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Content).ToArray();
             if (name.Text.Trim().Length == 0 || tools.Length == 0 || role.Text.Trim().Length == 0) { error.Text = "Potrzebna nazwa, instrukcje i co najmniej jedno narzędzie."; return; }
             var def = new AgentDef(name.Text.Trim(), desc.Text.Trim(), ((ModelInfo)model.SelectedItem).Id, tools,
-                                   Math.Clamp(int.TryParse(steps.Text, out var n) ? n : 15, 1, 40), edit?.MaxTokens ?? 150_000, role.Text.Trim());
+                                   Math.Clamp(int.TryParse(steps.Text, out var n) ? n : 15, 1, 40), role.Text.Trim());
             if (edit != null && !edit.Name.Equals(def.Name, StringComparison.OrdinalIgnoreCase)) AgentDefs.Delete(edit.Name); // renamed
             AgentDefs.Save(def);
             done();

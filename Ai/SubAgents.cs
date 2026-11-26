@@ -6,10 +6,10 @@ using System.Text.Json;
 
 namespace Znatch.Agents;
 
-// A sub-agent: a Markdown file with frontmatter (name, description, model, tools, max_steps, max_tokens) and
+// A sub-agent: a Markdown file with frontmatter (name, description, model, tools, max_steps) and
 // a role prompt. The main assistant hands it a task with delegate(agent, task); it works in its own context
 // and its own tab, with only its tools, and returns a short summary.
-public sealed record AgentDef(string Name, string Description, string Model, string[] Tools, int MaxSteps, long MaxTokens, string Role)
+public sealed record AgentDef(string Name, string Description, string Model, string[] Tools, int MaxSteps, string Role)
 {
     public static AgentDef? Parse(string text, string fallbackName)
     {
@@ -25,7 +25,6 @@ public sealed record AgentDef(string Name, string Description, string Model, str
             .Select(t => t.Trim('"', '\'')).Where(t => t != "delegate").ToArray(); // a sub-agent never delegates further
         return new AgentDef(fm.GetValueOrDefault("name", fallbackName), fm.GetValueOrDefault("description", ""), model, tools,
             Math.Clamp(int.TryParse(fm.GetValueOrDefault("max_steps"), out var s) ? s : 15, 1, 40),
-            Math.Clamp(long.TryParse(fm.GetValueOrDefault("max_tokens"), out var k) ? k : 150_000, 10_000, 1_000_000),
             body.Trim());
     }
 }
@@ -155,7 +154,7 @@ public static class SubAgents
                 var tools = MainWindow.AgentTools.Where(t => def.Tools.Contains(t.Name) && Permissions.Of(t.Name) != Permissions.Deny).ToList();
                 var run = new AgentRun(view.Stop)
                 {
-                    MaxSteps = def.MaxSteps, MaxTokens = def.MaxTokens, AllowAdvisor = false,
+                    MaxSteps = def.MaxSteps, AllowAdvisor = false, AutoSites = parent.AutoSites,
                     Tools = [.. tools.Select(t => t.Name)],
                     Run = parent.Run, Ask = q => ask(null, $"[{def.Name}] {q}", view.Stop.Token),
                     AskTool = (tool, q) => ask(tool, $"[{def.Name}] {q}", view.Stop.Token),
