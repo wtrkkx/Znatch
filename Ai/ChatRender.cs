@@ -15,14 +15,12 @@ using System.Windows.Media.Imaging;
 
 namespace Znatch.Agents;
 
-// How ZntchAI's messages look: light Markdown (bold, code, lists), links that show their name and open a
+// How ZntchAI's messages look: Markdown (paragraphs, headings, lists, tables, quotes, code), links that show their name and open a
 // preview (Ctrl+click: a tab), and under a message Discord-style cards for its links.
 public static class ChatRender
 {
     public static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
     public static readonly FontFamily Text = new("Segoe UI Variable Text, Segoe UI");
-    // the typography face of Znatch's headings: bold words and headings in answers use it
-    public static readonly FontFamily Typo = new("Gabriola, Segoe Script, Segoe UI");
 
     // a read-only page of text without the text-box look (Windows' style draws a field around a focused box)
     static readonly ControlTemplate Plain = MakePlain();
@@ -38,7 +36,7 @@ public static class ChatRender
         return t;
     }
 
-    static readonly Regex Inline = new(@"\[(?<t>[^\]\n]+)\]\((?<u>https?://[^\s)]+)\)|(?<b>https?://[^\s<>()\[\]""']+[^\s<>()\[\]""'.,;:!?])|\*\*(?<s>[^*\n]+)\*\*|`(?<c>[^`\n]+)`",
+    static readonly Regex Inline = new(@"\[(?<t>[^\]\n]+)\]\((?<u>https?://(?:[^\s()]|\([^\s()]*\))+)\)|(?<b>https?://[^\s<>()\[\]""'|]+[^\s<>()\[\]""'.,;:!?|])|\*\*\*(?<bi>[^*\n]+?)\*\*\*|\*\*(?<s>.+?)\*\*|(?<![*\w])\*(?<i>[^*\s](?:[^*\n]*?[^*\s])?)\*(?![*\w])|~~(?<x>[^~\n]+)~~|```(?<c>[^`\n]+?)```|`(?<c>[^`\n]+)`",
                                        RegexOptions.Compiled);
 
     // one line of the conversation as it shows in a chat; display: the orb's large, light type
@@ -189,7 +187,12 @@ public static class ChatRender
 
     static string Trim(string s, int n) => s.Length > n ? s[..n] + "…" : s;
 
-    // ---------- light Markdown ----------
+    // ---------- Markdown: paragraphs, headings, lists, tables, quotes, code ----------
+
+    static readonly Regex Bullet = new(@"^(?<ind>\s*)(?:[-*•+]|(?<n>\d+)[.)])\s+(?<t>.*)$", RegexOptions.Compiled);
+    static readonly Regex Heading = new(@"^(?<h>#{1,6})\s+(?<t>.*?)(?:\s+#+)?\s*$", RegexOptions.Compiled);
+    static readonly Regex TableRule = new(@"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", RegexOptions.Compiled);
+    static readonly Regex Rule = new(@"^\s*([-*_])(\s*\1){2,}\s*$", RegexOptions.Compiled);
 
     public static FlowDocument Document(string text, bool display, out List<string> urls)
     {
@@ -199,45 +202,191 @@ public static class ChatRender
             FontFamily = Text, FontSize = display ? 14.5 : 13.5, PagePadding = new Thickness(0), // readable: the text face, normal weight
             FontWeight = FontWeights.Normal, LineHeight = display ? 22 : 20, TextAlignment = TextAlignment.Left,
         };
-        List? list = null;
-        bool code = false;
-        Paragraph? codeBlock = null;
-        foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var lists = new List<(int Level, List List)>(); // open lists, outermost first
+        Paragraph? para = null; // lines that follow each other make one paragraph; an empty line ends it
+        for (int i = 0; i < lines.Length; i++)
         {
-            var l = raw.TrimEnd();
-            if (l.TrimStart().StartsWith("```"))
+            var l = lines[i].TrimEnd();
+            var t = l.TrimStart();
+            if (t.StartsWith("```") && t.IndexOf("```", 3, StringComparison.Ordinal) < 0) // ```x``` on one line is inline code
             {
-                code = !code;
-                codeBlock = code ? new Paragraph { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 4), Padding = new Thickness(8) } : null;
-                if (codeBlock != null) { codeBlock.SetResourceReference(Paragraph.BackgroundProperty, "ZCard"); doc.Blocks.Add(codeBlock); }
-                list = null;
+                lists.Clear(); para = null;
+                var code = new List<string>();
+                while (++i < lines.Length && !lines[i].TrimStart().StartsWith("```")) code.Add(lines[i]);
+                doc.Blocks.Add(CodeBlock(string.Join("\n", code)));
                 continue;
             }
-            if (code) { if (codeBlock!.Inlines.Count > 0) codeBlock.Inlines.Add(new LineBreak()); codeBlock.Inlines.Add(new Run(raw)); continue; }
-            var bullet = Regex.Match(l, @"^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$");
-            if (bullet.Success)
+            // a table: a row of cells, then a |---|---| line under it
+            if (t.Contains('|') && i + 1 < lines.Length && TableRule.IsMatch(lines[i + 1]) && Cells(lines[i + 1]).Length == Cells(t).Length)
             {
-                var numbered = bullet.Groups[1].Success;
-                if (list == null || (list.MarkerStyle == TextMarkerStyle.Decimal) != numbered)
+                lists.Clear(); para = null;
+                var rows = new List<string[]> { Cells(t) };
+                var align = Cells(lines[i + 1].Trim()).Select(c => c.StartsWith(':') && c.EndsWith(':') ? TextAlignment.Center : c.EndsWith(':') ? TextAlignment.Right : TextAlignment.Left).ToArray();
+                i++;
+                while (i + 1 < lines.Length && lines[i + 1].Trim() is { Length: > 0 } row && row.Contains('|')) { rows.Add(Cells(row)); i++; }
+                doc.Blocks.Add(Table(rows, align, doc.FontSize, found));
+                continue;
+            }
+            if (Bullet.Match(l) is { Success: true } b && !Rule.IsMatch(t))
+            {
+                para = null;
+                var numbered = b.Groups["n"].Success;
+                int level = b.Groups["ind"].Value.Replace("\t", "    ").Length / 2;
+                while (lists.Count > 0 && lists[^1].Level > level) lists.RemoveAt(lists.Count - 1); // back out to the parent list
+                bool nest = lists.Count > 0 && lists[^1].Level < level && lists[^1].List.ListItems.LastListItem != null;
+                if (lists.Count == 0 || nest || (lists[^1].List.MarkerStyle == TextMarkerStyle.Decimal) != numbered)
                 {
-                    list = new List { MarkerStyle = numbered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc, Margin = new Thickness(0, 2, 0, 2), Padding = new Thickness(18, 0, 0, 0) };
-                    doc.Blocks.Add(list);
+                    var fresh = new List { MarkerStyle = numbered ? TextMarkerStyle.Decimal : (nest ? TextMarkerStyle.Circle : TextMarkerStyle.Disc),
+                                           Margin = new Thickness(0, 0, 0, nest ? 0 : 10), Padding = new Thickness(20, 0, 0, 0) };
+                    if (numbered && int.TryParse(b.Groups["n"].Value, out var first) && first > 1) fresh.StartIndex = first;
+                    if (nest) lists[^1].List.ListItems.LastListItem!.Blocks.Add(fresh); // a sub-list lives inside its point
+                    else
+                    {
+                        if (lists.Count > 0) lists.RemoveAt(lists.Count - 1); // another kind of marker on the same level
+                        if (lists.Count > 0 && lists[^1].List.ListItems.LastListItem is { } parent) parent.Blocks.Add(fresh);
+                        else doc.Blocks.Add(fresh);
+                    }
+                    lists.Add((level, fresh));
                 }
-                var p = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
-                AddInlines(p.Inlines, bullet.Groups[2].Value, found);
-                list.ListItems.Add(new ListItem(p));
+                var item = new Paragraph { Margin = new Thickness(0, 2, 0, 2) };
+                AddInlines(item.Inlines, b.Groups["t"].Value, found);
+                lists[^1].List.ListItems.Add(new ListItem(item));
                 continue;
             }
-            list = null;
-            if (l.Length == 0) continue;
-            var heading = Regex.Match(l, @"^#{1,4}\s+(.*)$");
-            var para = new Paragraph { Margin = new Thickness(0, 3, 0, 3) };
-            if (heading.Success) { para.FontFamily = Typo; para.FontSize = doc.FontSize * 1.75; para.Margin = new Thickness(0, 8, 0, 0); l = heading.Groups[1].Value; }
-            AddInlines(para.Inlines, l, found);
-            doc.Blocks.Add(para);
+            if (t.Length == 0) { para = null; lists.Clear(); continue; }
+            // a list item's wrapped line (indented, right under it) stays in the item
+            if (lists.Count > 0 && l.StartsWith("  ") && lists[^1].List.ListItems.LastListItem?.Blocks.FirstBlock is Paragraph last)
+            {
+                last.Inlines.Add(new Run(" "));
+                AddInlines(last.Inlines, t, found);
+                continue;
+            }
+            lists.Clear();
+            if (Rule.IsMatch(t))
+            {
+                para = null;
+                var line = new Border { Height = 1, Margin = new Thickness(0, 6, 0, 6), Opacity = 0.6 };
+                line.SetResourceReference(Border.BackgroundProperty, "ZStroke");
+                doc.Blocks.Add(new BlockUIContainer(line) { Margin = new Thickness(0, 0, 0, 8) });
+                continue;
+            }
+            if (Heading.Match(t) is { Success: true } h)
+            {
+                para = null;
+                int level = h.Groups["h"].Length;
+                var head = new Paragraph
+                {
+                    FontFamily = Display, FontWeight = level <= 2 ? FontWeights.Bold : FontWeights.SemiBold,
+                    FontSize = doc.FontSize * (level switch { 1 => 1.4, 2 => 1.25, 3 => 1.1, _ => 1.0 }),
+                    Margin = new Thickness(0, doc.Blocks.Count == 0 ? 0 : 10, 0, 6), LineHeight = double.NaN,
+                };
+                AddInlines(head.Inlines, h.Groups["t"].Value, found);
+                doc.Blocks.Add(head);
+                continue;
+            }
+            if (t.StartsWith('>'))
+            {
+                para = null;
+                var quote = new Paragraph { Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(12, 2, 0, 2), BorderThickness = new Thickness(3, 0, 0, 0), FontStyle = FontStyles.Italic };
+                quote.SetResourceReference(Block.BorderBrushProperty, "ZAccent");
+                AddInlines(quote.Inlines, t.TrimStart('>').Trim(), found);
+                while (i + 1 < lines.Length && lines[i + 1].TrimStart().StartsWith('>'))
+                {
+                    quote.Inlines.Add(new LineBreak());
+                    AddInlines(quote.Inlines, lines[++i].TrimStart().TrimStart('>').Trim(), found);
+                }
+                doc.Blocks.Add(quote);
+                continue;
+            }
+            if (para == null)
+            {
+                para = new Paragraph { Margin = new Thickness(0, 0, 0, 10) };
+                doc.Blocks.Add(para);
+            }
+            else para.Inlines.Add(new LineBreak());
+            AddInlines(para.Inlines, t, found);
         }
+        if (doc.Blocks.LastBlock is { } end) end.Margin = new Thickness(end.Margin.Left, end.Margin.Top, end.Margin.Right, 0); // no gap under the answer
         urls = found;
         return doc;
+    }
+
+    // "| a | b |" → ["a", "b"]; \| stays a pipe in the cell
+    static string[] Cells(string row)
+    {
+        var r = row.Trim();
+        if (r.StartsWith('|')) r = r[1..];
+        if (r.EndsWith('|') && !r.EndsWith("\\|")) r = r[..^1];
+        return Regex.Split(r, @"(?<!\\)\|").Select(c => c.Trim().Replace("\\|", "|")).ToArray();
+    }
+
+    // a table like Gemini's or Claude's: a rounded card, a tinted header, thin lines between rows
+    static BlockUIContainer Table(List<string[]> rows, TextAlignment[] align, double size, List<string> urls)
+    {
+        int cols = rows.Max(r => r.Length);
+        var grid = new Grid();
+        for (int c = 0; c < cols; c++)
+        {
+            // wider columns for longer text, but every column keeps some room
+            var avg = rows.Average(r => c < r.Length ? Math.Min(r[c].Length, 60) : 0);
+            // never narrower than its longest word: "Łączność" doesn't break into "Łącznoś / ć"
+            var word = rows.Where(r => c < r.Length).SelectMany(r => r[c].Replace("*", "").Split(' ', StringSplitOptions.RemoveEmptyEntries)).DefaultIfEmpty("").MaxBy(w => w.Length)!;
+            var wordWidth = new FormattedText(word, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                                              new Typeface(Display, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size - 0.5, Brushes.Black, 1.0).WidthIncludingTrailingWhitespace;
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(avg, 6, 40), GridUnitType.Star), MinWidth = Math.Clamp(wordWidth + 28, 48, 150) });
+        }
+        // many columns in a narrow chat: the minimums shrink together so the table still fits (text wraps instead of being cut off)
+        var mins = grid.ColumnDefinitions.Sum(d => d.MinWidth);
+        if (mins > 300) foreach (var d in grid.ColumnDefinitions) d.MinWidth *= 300 / mins;
+        var tint = ZMark.Accent;
+        for (int r = 0; r < rows.Count; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            bool head = r == 0;
+            var band = new Border { BorderThickness = new Thickness(0, r == 0 ? 0 : 1, 0, 0) };
+            band.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
+            if (head) band.Background = new SolidColorBrush(Color.FromArgb(0x2E, tint.R, tint.G, tint.B));
+            else if (r % 2 == 0) band.Background = new SolidColorBrush(Color.FromArgb(0x0C, 0x80, 0x80, 0x80)); // every other row a shade darker
+            Grid.SetRow(band, r);
+            Grid.SetColumnSpan(band, cols);
+            grid.Children.Add(band);
+            for (int c = 0; c < cols; c++)
+            {
+                var cell = new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap, FontSize = size - 0.5, Padding = new Thickness(12, head ? 8 : 7, 12, head ? 8 : 7),
+                    FontWeight = head || c == 0 ? FontWeights.SemiBold : FontWeights.Normal, FontFamily = head ? Display : Text,
+                    TextAlignment = c < align.Length ? align[c] : TextAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                };
+                cell.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+                if (c < rows[r].Length) AddInlines(cell.Inlines, rows[r][c], urls);
+                Grid.SetRow(cell, r);
+                Grid.SetColumn(cell, c);
+                grid.Children.Add(cell);
+            }
+        }
+        var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = grid, SnapsToDevicePixels = true };
+        card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
+        card.SetResourceReference(Border.BackgroundProperty, "ZCard");
+        // the rounded corners cut the header's tint too
+        grid.SizeChanged += (_, e) => grid.Clip = new RectangleGeometry(new Rect(e.NewSize), 11, 11);
+        return new BlockUIContainer(card) { Margin = new Thickness(0, 2, 0, 12) };
+    }
+
+    static Block CodeBlock(string code)
+    {
+        var box = new TextBox
+        {
+            Text = code, IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = new Thickness(12, 10, 12, 10), IsTabStop = false,
+        };
+        box.SetResourceReference(Control.ForegroundProperty, "ZText");
+        var card = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Child = box };
+        card.SetResourceReference(Border.BackgroundProperty, "ZCard");
+        card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
+        return new BlockUIContainer(card) { Margin = new Thickness(0, 2, 0, 12) };
     }
 
     static void AddInlines(InlineCollection into, string text, List<string> urls)
@@ -248,7 +397,20 @@ public static class ChatRender
             if (m.Index > at) into.Add(new Run(text[at..m.Index]));
             if (m.Groups["u"].Success) { into.Add(Link(m.Groups["t"].Value, m.Groups["u"].Value)); urls.Add(m.Groups["u"].Value); }
             else if (m.Groups["b"].Success) { into.Add(Link(Short(m.Groups["b"].Value), m.Groups["b"].Value)); urls.Add(m.Groups["b"].Value); }
-            else if (m.Groups["s"].Success) into.Add(Strong(m.Groups["s"].Value));
+            else if (m.Groups["bi"].Success)
+            {
+                var both = new Span { FontWeight = FontWeights.SemiBold, FontStyle = FontStyles.Italic };
+                AddInlines(both.Inlines, m.Groups["bi"].Value, urls);
+                into.Add(both);
+            }
+            else if (m.Groups["s"].Success)
+            {
+                var bold = new Span { FontWeight = FontWeights.SemiBold }; // links and code inside bold still work
+                AddInlines(bold.Inlines, m.Groups["s"].Value, urls);
+                into.Add(bold);
+            }
+            else if (m.Groups["i"].Success) into.Add(new Italic(new Run(m.Groups["i"].Value)));
+            else if (m.Groups["x"].Success) into.Add(new Run(m.Groups["x"].Value) { TextDecorations = TextDecorations.Strikethrough });
             else
             {
                 var c = new Run(m.Groups["c"].Value) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 };
@@ -258,15 +420,6 @@ public static class ChatRender
             at = m.Index + m.Length;
         }
         if (at < text.Length) into.Add(new Run(text[at..]));
-    }
-
-    // **bold**: the typography face, a size up (Gabriola is small on the line), with its ligatures
-    static Run Strong(string text)
-    {
-        var r = new Run(text) { FontFamily = Typo, FontSize = 19, FontWeight = FontWeights.SemiBold, BaselineAlignment = BaselineAlignment.Center };
-        Typography.SetStandardLigatures(r, true);
-        Typography.SetContextualAlternates(r, true);
-        return r;
     }
 
     // a bare address shows as host and a short path: github.com/anthropics/claude-plu…

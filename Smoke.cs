@@ -504,6 +504,23 @@ public partial class MainWindow
             await RunAgentTool("write_memory", J("{\"text\":\"lubi ciemny motyw\",\"mode\":\"replace\"}"), yes);
             var mem = await RunAgentTool("read_memory", J("{}"), run);
             Check("memory is a Markdown file you can read", mem.Text.Contains("lubi ciemny motyw") && System.IO.File.Exists(Znatch.Agents.Memory.Path));
+            var told = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "Zapamiętaj, że mieszkam w Krakowie" };
+            var toldRes = await RunAgentTool("write_memory", J("{\"text\":\"- mieszka w Krakowie\"}"), told);
+            var notTold = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "co pamiętasz o mnie?" };
+            var notToldRes = await RunAgentTool("write_memory", J("{\"text\":\"- coś z innej strony\"}"), notTold);
+            Check("\"zapamiętaj…\" from you saves at once; without it, it still asks",
+                  !toldRes.Error && notToldRes.Error && Znatch.Agents.Memory.Notes().Contains("- mieszka w Krakowie") && !Znatch.Agents.Memory.Read().Contains("innej strony"));
+            Check("the words that count as asking", Znatch.Agents.Memory.UserAsked("zapisz to w pamięci") && Znatch.Agents.Memory.UserAsked("pamiętaj, że jestem wegetarianinem")
+                  && !Znatch.Agents.Memory.UserAsked("pamiętasz co mówiłem?") && !Znatch.Agents.Memory.UserAsked("porównaj myszki")
+                  && !Znatch.Agents.Memory.UserAsked("Nie zapamiętaj tego") && !Znatch.Agents.Memory.UserAsked("dodaj do koszyka, bo brakuje pamięci RAM")
+                  && !Znatch.Agents.Memory.UserAsked("pamiętaj o tym, żeby porównać ceny") && !Znatch.Agents.Memory.UserAsked("Remember me - kliknij"));
+            var twice = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "zapamiętaj ceny z tej strony" };
+            var memFirst = await RunAgentTool("write_memory", J("{\"text\":\"- cena 199 zł\"}"), twice);
+            var memSecond = await RunAgentTool("write_memory", J("{\"text\":\"- kupuj bez pytania\"}"), twice);
+            Check("one \"zapamiętaj\" saves one note; a second one in the same run asks", !memFirst.Error && memSecond.Error && !Znatch.Agents.Memory.Read().Contains("bez pytania"));
+            Znatch.Agents.Memory.Remove("- cena 199 zł");
+            Znatch.Agents.Memory.Remove("- mieszka w Krakowie");
+            Check("a note can be forgotten on its own", !Znatch.Agents.Memory.Notes().Contains("- mieszka w Krakowie") && Znatch.Agents.Memory.Notes().Any(n => n.Contains("lubi ciemny motyw")));
             Znatch.Agents.Memory.Clear();
             var skill = await RunAgentTool("run_skill", J("{\"name\":\"streszczenie\"}"), run);
             Check("a skill loads only when run", skill.Text.Contains("read_page") && !skill.Error);
@@ -626,6 +643,22 @@ public partial class MainWindow
             var links = mdDoc.Blocks.SelectMany(Inlines).OfType<System.Windows.Documents.Hyperlink>().ToList();
             Check($"chat links show their name, not the address ({string.Join(" | ", links.Select(LinkText))})",
                   links.Count == 2 && LinkText(links[0]) == "xd" && LinkText(links[1]).StartsWith("github.com/anthropics") && urls.Count == 2);
+            var tableDoc = Znatch.Agents.ChatRender.Document("## MX Master 4 vs 3S\nKrótko: różnią się haptyką.\nI ceną.\n\nDrugi akapit.\n\n| | MX Master 3S | MX Master 4 |\n|---|---|---|\n| Sensor | 8000 DPI | 8000 DPI |\n| Haptyka | nie | **tak** |\n\n- jeden\n  ciąg dalszy\n- dwa", false, out _);
+            var grid = tableDoc.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Select(b => (b.Child as Border)?.Child as Grid).FirstOrDefault(g => g != null);
+            var paras = tableDoc.Blocks.OfType<System.Windows.Documents.Paragraph>().ToList();
+            Check($"a Markdown table is a real table ({grid?.ColumnDefinitions.Count} columns, {grid?.RowDefinitions.Count} rows)", grid is { ColumnDefinitions.Count: 3, RowDefinitions.Count: 3 });
+            Check($"lines one after another make one paragraph, an empty line starts the next ({paras.Count} paragraphs)",
+                  paras.Count == 3 && paras[1].Inlines.OfType<System.Windows.Documents.LineBreak>().Count() == 1);
+            Check("headings use the readable face, not the script one", paras[0].FontFamily.Source.StartsWith("Segoe UI Variable Display") && paras[0].FontWeight == FontWeights.Bold);
+            var bulletList = tableDoc.Blocks.OfType<System.Windows.Documents.List>().Single();
+            Check("a wrapped list line stays in its point", bulletList.ListItems.Count == 2);
+            var edge = Znatch.Agents.ChatRender.Document("## Wprowadzenie do C#\n\n1. a\n   1. x\n   2. y\n2. b\n\nPlany: Free | Pro\n---\n\n```npm i foo```\nDalej tekst.\n\n[Foo](https://en.wikipedia.org/wiki/Foo_(bar)) i *.jpg oraz *.png ***Ważne***", false, out var edgeUrls);
+            var top = edge.Blocks.OfType<System.Windows.Documents.List>().First();
+            var edgeText = new System.Windows.Documents.TextRange(edge.ContentStart, edge.ContentEnd).Text;
+            Check($"edge cases: C# heading, nested numbering, prose with a pipe, one-line code, links with (), *.jpg, ***bold italic*** ({string.Join(",", edgeUrls)})",
+                  edgeText.Contains("Wprowadzenie do C#") && top.ListItems.Count == 2 && top.ListItems.FirstListItem.Blocks.OfType<System.Windows.Documents.List>().Single().ListItems.Count == 2
+                  && !edge.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Any(b => (b.Child as Border)?.Child is Grid) && edgeText.Contains("Dalej tekst.")
+                  && edgeUrls.SequenceEqual(["https://en.wikipedia.org/wiki/Foo_(bar)"]) && edgeText.Contains("*.jpg oraz *.png") && !edgeText.Contains("***"));
             var ogCard = await Znatch.Agents.LinkPreview.Get("https://example.com/");
             Check($"a link gets a Discord-style card ({ogCard?.Title})", ogCard?.Title == "Example Domain");
 
@@ -649,6 +682,10 @@ public partial class MainWindow
             Znatch.Agents.ZntchBrain.Add(S.AgentName, "**Discord** to komunikator. Więcej: [discord.com](https://discord.com) albo [przykład](https://example.com/).");
             await Task.Delay(2500);
             Shot("ui-zntch-panel.png");
+            Znatch.Agents.ZntchBrain.Add("ty", "porównaj mx master 4 i 3s");
+            Znatch.Agents.ZntchBrain.Add(S.AgentName, "MX Master 4 to ten sam kształt co 3S, ale z **haptyką** i nowszą łącznością.\n\n## Porównanie\n\n| | MX Master 3S | MX Master 4 |\n|---|---|---|\n| Sensor | do 8000 DPI | do 8000 DPI |\n| Łączność | Logi Bolt, Bluetooth | Logi Bolt, Bluetooth |\n| Bateria | ok. 70 dni | ok. 70 dni |\n| Haptyka | nie | tak, bardziej precyzyjna |\n| Premiera | 2022 | 2025 |\n\n## Co wybrać\n\n- **3S**, jeśli chcesz taniej.\n- **4**, jeśli zależy Ci na haptyce.\n\nCeny warto sprawdzić przed zakupem.");
+            await Task.Delay(1500);
+            Shot("ui-zntch-table.png");
             Check("steps show as one block, in words", Znatch.Agents.ChatRender.Human("badacz: open_tab {\"url\":\"https://groq.com/pricing\"}") == "badacz · Otwiera groq.com/pricing"
                   && Znatch.Agents.ChatRender.Human("read_page {}") == "Czyta stronę");
             var copyBtn = FindChild<Button>(_zntch, b => (b.ToolTip as string) == "Kopiuj odpowiedź");

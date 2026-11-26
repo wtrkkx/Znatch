@@ -298,9 +298,15 @@ public partial class MainWindow
                 // what goes into memory comes back in every conversation: you see it first
                 bool replace = Str(input, "mode") == "replace";
                 var note = Str(input, "text");
-                if (!await run.Ask((replace ? "Zastąpić całą pamięć tym tekstem?\n\n" : "Zapisać w pamięci?\n\n") + (note.Length > 1500 ? note[..1500] + "…" : note)))
+                // ...unless you just told it to remember something: then a new note goes in at once (replacing all still asks)
+                if (note.Trim().Length == 0) return Err("Pusta notatka.");
+                // one short note per request: a page read along the way can't slip in more without a question
+                bool told = !replace && !run.ToldNoteSaved && note.Length <= 300 && !note.Trim().Contains('\n') && Memory.UserAsked(run.UserText);
+                if (!told && !await run.Ask((replace ? "Zastąpić całą pamięć tym tekstem?\n\n" : "Zapisać w pamięci?\n\n") + (note.Length > 1500 ? note[..1500] + "…" : note)))
                     return Err("Użytkownik nie pozwolił.");
                 Memory.Write(note, !replace);
+                if (told) run.ToldNoteSaved = true;
+                Agents.ZntchConfig.RefreshMemory?.Invoke();
                 return Ok("Zapisano w pamięci.");
             }
             case "run_skill":
@@ -460,7 +466,7 @@ public partial class MainWindow
         if (ZntchBrain.Running) return; // busy: the job isn't stamped, so it runs on a later tick
         OpenZntchPanel(); // someone has to be able to answer its questions
         Schedule.Started(job.Id);
-        _ = ZntchBrain.Send(job.Prompt, job.Agent);
+        _ = ZntchBrain.Send(job.Prompt, job.Agent, typed: false); // a job's text isn't you typing now: its notes ask
     }
 
     // the settings card (model, orb) tells the window to re-check what to show

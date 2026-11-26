@@ -19,6 +19,9 @@ public sealed class AgentRun(CancellationTokenSource stop)
     public int MaxSteps { get; init; } = 25;
     // no token limit: a task runs until done; the daily cost limit in Settings is what guards the money
     public bool AutoSites { get; init; } // Auto or Bypass mode: new sites open without asking (payments, forms, deleting still ask)
+    // what the user typed this turn (not a page, not the context sent along): "zapamiętaj…" there saves a note without asking
+    public string UserText { get; init; } = "";
+    public bool ToldNoteSaved { get; set; } // that one "zapamiętaj" has saved its note: any further note this run asks
     public bool AllowAdvisor { get; init; } = true;
     public HashSet<string> Tools { get; init; } = []; // empty = all
     public HashSet<string> AllowedHosts { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -147,6 +150,25 @@ public static class Memory
     }
 
     public static void Clear() { if (File.Exists(Path)) File.Delete(Path); }
+
+    // the notes, one per line, without the file's headings
+    public static List<string> Notes() => Read().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0 && !l.TrimStart().StartsWith('#')).ToList();
+
+    public static void Remove(string note)
+    {
+        var lines = Read().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        int i = lines.IndexOf(note);
+        if (i < 0) return;
+        lines.RemoveAt(i);
+        var rest = string.Join("\n", lines).Trim();
+        if (rest.Length == 0 || rest.Split('\n').All(l => l.TrimStart().StartsWith('#'))) Clear();
+        else Write(rest, append: false);
+    }
+
+    // "zapamiętaj, że…", "zapisz to w pamięci", "pamiętaj, że…": you asked yourself, so a new note goes in without a question
+    static readonly Regex Asked = new(@"(?<!\bnie\s+)\b(zapami[eę]taj(?!\w)|(zapisz|dodaj)\b.{0,40}?\b(w|do)\s+pami[eę]ci\b|pami[eę]taj,?\s+(że|ze)\b)",
+                                      RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    public static bool UserAsked(string userText) => Asked.IsMatch(userText);
 }
 
 // Skills: Markdown files with a name and a description in their first lines; only those two go into the

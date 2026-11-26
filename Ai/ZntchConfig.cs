@@ -24,7 +24,7 @@ public static class ZntchConfig
         ["click"] = "kupno, płatność, formularze, usuwanie zawsze pytają",
         ["type"] = "wysłanie zawsze pyta; hasła i karty nigdy",
         ["run_js"] = "zawsze pyta",
-        ["write_memory"] = "zawsze pyta",
+        ["write_memory"] = "pyta, chyba że sam kazałeś zapamiętać",
         ["schedule_task"] = "zawsze pyta",
         ["cancel_task"] = "zawsze pyta",
         ["create_agent"] = "zawsze pyta",
@@ -69,6 +69,61 @@ public static class ZntchConfig
         var b = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 6), Child = child };
         b.SetResourceReference(Border.BackgroundProperty, "ZCard");
         return b;
+    }
+
+    public static Action? RefreshMemory; // the memory card shows a note as soon as it's saved
+
+    // ZntchAI's memory: the notes it remembers in every conversation, one per row; any of them can go
+    public static FrameworkElement MemoryCard()
+    {
+        var host = new StackPanel();
+        void Refresh()
+        {
+            host.Children.Clear();
+            host.Children.Add(Muted("Notatki, które ZntchAI pamięta w każdej rozmowie. Napisz mu „zapamiętaj, że…”, a zapisze od razu; " +
+                                    "sam z siebie zapisuje tylko za Twoją zgodą. Nigdy hasła ani karty."));
+            var notes = Memory.Notes();
+            if (notes.Count == 0) host.Children.Add(Muted("Na razie pusto. „+” w prawym górnym rogu → Notatka w pamięci.", 11.5));
+            var list = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            foreach (var n in notes) list.Children.Add(NoteRow(n));
+            host.Children.Add(list);
+            if (notes.Count > 0)
+            {
+                var open = ChatRender.Pill("Otwórz jako plik", "Cała pamięć w Notatniku (plik Markdown)", () =>
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{Memory.Path}\"") { UseShellExecute = false }));
+                var clear = ChatRender.Pill("Wyczyść", "Usuń wszystkie notatki", () =>
+                {
+                    if (MessageBox.Show("Usunąć całą pamięć ZntchAI?", "ZntchAI", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                    Memory.Clear(); ZntchBrain.ForgetLoop(); Refresh();
+                });
+                host.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), Children = { open, clear } });
+            }
+        }
+        FrameworkElement NoteRow(string note)
+        {
+            var icon = new TextBlock { Text = "\uE8F1", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Margin = new Thickness(0, 2, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+            icon.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");
+            var text = new TextBlock { Text = note.TrimStart().TrimStart('-', '*', '•').Trim(), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            text.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            var del = new Button { Content = "\uE74D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Padding = new Thickness(6), Background = Brushes.Transparent,
+                                   BorderThickness = new Thickness(0), ToolTip = "Zapomnij tę notatkę", Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Top };
+            del.SetResourceReference(Control.ForegroundProperty, "ZMuted");
+            System.Windows.Automation.AutomationProperties.SetName(del, "Zapomnij notatkę: " + text.Text);
+            del.Click += (_, _) => { Memory.Remove(note); ZntchBrain.ForgetLoop(); Refresh(); };
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            DockPanel.SetDock(icon, Dock.Left);
+            DockPanel.SetDock(del, Dock.Right);
+            row.Children.Add(icon);
+            row.Children.Add(del);
+            row.Children.Add(text);
+            var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 4, 6), Child = row, Background = Brushes.Transparent };
+            face.MouseEnter += (_, _) => face.SetResourceReference(Border.BackgroundProperty, "ZHover");
+            face.MouseLeave += (_, _) => face.Background = Brushes.Transparent;
+            return face;
+        }
+        RefreshMemory = () => host.Dispatcher.Invoke(Refresh);
+        Refresh();
+        return Card(host);
     }
 
     // model and planner

@@ -264,6 +264,7 @@ public partial class SettingsWindow : Window
         AiPermissions.Content ??= Znatch.Agents.ZntchConfig.PermissionsCard();
         AiAgents.Content ??= Znatch.Agents.ZntchConfig.AgentsCard();
         AiMcp.Content ??= Znatch.Agents.ZntchConfig.McpCard();
+        AiMemory.Content ??= Znatch.Agents.ZntchConfig.MemoryCard();
         AiBox.IsChecked = s.AiEnabled;
         AgentNameBox.Text = s.AgentName;
         LimitBox.Text = s.AgentDailyLimitUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
@@ -413,6 +414,7 @@ public partial class SettingsWindow : Window
             ((MenuItem)m.Items[^1]).Click += (_, _) => { Znatch.Agents.ZntchConfig.AddLocalServer?.Invoke(); AiMcp.BringIntoView(); };
             m.Items.Add(new MenuItem { Header = "Własny agent", Icon = "\uE99A" });
             ((MenuItem)m.Items[^1]).Click += (_, _) => { Znatch.Agents.ZntchConfig.AddAgent?.Invoke(); AiAgents.BringIntoView(); };
+            m.Items.Add(FormItem("Notatka w pamięci", "\uE8F1", MemoryForm));
         }
         m.IsOpen = true;
     }
@@ -437,6 +439,33 @@ public partial class SettingsWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(box, label);
         into.Children.Add(box);
         return box;
+    }
+
+    // a note you write yourself: ZntchAI sees it in every conversation
+    FrameworkElement MemoryForm(ContextMenu menu)
+    {
+        var stack = new StackPanel { Margin = new Thickness(4) };
+        var note = Field(stack, "Co ZntchAI ma pamiętać", "np. Mieszkam w Krakowie, ceny podawaj w zł");
+        note.TextWrapping = TextWrapping.Wrap;
+        note.AcceptsReturn = false;
+        note.MinHeight = 54;
+        var add = new Button { Content = "Zapamiętaj", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        void Save()
+        {
+            var t = note.Text.Trim().Replace("\r", " ").Replace("\n", " ");
+            if (t.Length == 0) return;
+            Znatch.Agents.Memory.Write("- " + t.TrimStart('-', '*', ' '), append: true);
+            Znatch.Agents.ZntchBrain.ForgetLoop(); // the next message already knows it
+            Znatch.Agents.ZntchConfig.RefreshMemory?.Invoke();
+            menu.IsOpen = false;
+            AiMemory.BringIntoView();
+        }
+        add.Click += (_, _) => Save();
+        note.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; Save(); } };
+        stack.Children.Add(add);
+        menu.Opened += (_, _) => note.Focus();
+        Dispatcher.InvokeAsync(() => note.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+        return stack;
     }
 
     FrameworkElement PanelForm(ContextMenu menu)
