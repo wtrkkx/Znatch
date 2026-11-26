@@ -1043,6 +1043,16 @@ public partial class MainWindow
             sw.TabPanels.IsChecked = true; await Task.Delay(500);
             Check("settings: panels tab shows its page", sw.PagePanels.IsVisible && !sw.PageLook.IsVisible);
             ShotOf(sw, "ui-settings-panels.png");
+            sw.ShowSheet("Własny panel", "", sw.PanelForm); await Task.Delay(700);
+            var sheetBoxes = ((StackPanel)sw.SheetBody.Content).Children.OfType<TextBox>().ToList();
+            Check("the panel form stays up as a floating card", sw.Sheet.IsVisible && sheetBoxes.Count == 2);
+            ShotOf(sw, "ui-settings-sheet.png");
+            sheetBoxes[0].Text = "Kartka"; sheetBoxes[1].Text = "example.com";
+            ((StackPanel)sw.SheetBody.Content).Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await Task.Delay(400);
+            var kartka = S.CustomPanels.FirstOrDefault(p => p.Name == "Kartka");
+            Check("adding from the card adds the panel and closes the card", kartka != null && !sw.Sheet.IsVisible);
+            if (kartka != null) { S.CustomPanels.Remove(kartka); S.Save(); }
             sw.TabAi.IsChecked = true; await Task.Delay(500);
             var lastTab = sw.TabKeys.TranslatePoint(new Point(sw.TabKeys.ActualWidth, 0), sw.CardBox).X;
             Check($"settings: an Asystent tab with the switch and the key, all tabs visible ({lastTab:0} of {sw.CardBox.ActualWidth:0})",

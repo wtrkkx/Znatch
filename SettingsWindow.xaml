@@ -384,5 +384,23 @@
                 </Grid>
             </DockPanel>
         </Border>
+
+        <!-- a small floating card over settings for the "+" forms (panel, theme, note) -->
+        <Grid x:Name="Sheet" Visibility="Collapsed">
+            <Border Background="#000000" Opacity="0.35" MouseLeftButtonDown="OnSheetShade" />
+            <Border x:Name="SheetCard" Width="340" CornerRadius="18" Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}"
+                    BorderThickness="1" Padding="18,14,18,18" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform><ScaleTransform /></Border.RenderTransform>
+                <Border.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="6" Direction="270" Opacity="0.35" /></Border.Effect>
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="&#xE711;" Style="{StaticResource Close}" Click="OnSheetClose" ToolTip="Zamknij (Esc)" AutomationProperties.Name="Zamknij" />
+                        <TextBlock x:Name="SheetGlyph" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock x:Name="SheetTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ContentControl x:Name="SheetBody" Focusable="False" />
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

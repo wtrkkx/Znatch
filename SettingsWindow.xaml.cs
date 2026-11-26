@@ -110,6 +110,7 @@ public partial class SettingsWindow : Window
     {
         if (_recording != null && Keyboard.FocusedElement == _recordBtn) { RecordKey(e); return; }
         if (e.Key != Key.Escape) return;
+        if (Sheet.IsVisible) { HideSheet(); e.Handled = true; return; }
         CloseAnimated();
         e.Handled = true;
     }
@@ -426,32 +427,51 @@ public partial class SettingsWindow : Window
         m.IsOpen = true;
     }
 
-    // a menu item that opens a small form right in the menu
-    static MenuItem FormItem(string title, string glyph, Func<ContextMenu, FrameworkElement> form)
+    // a menu item that opens its form in a small floating card over settings
+    // (inside the menu it flashed: the menu closed as soon as the item it was clicked on went away)
+    MenuItem FormItem(string title, string glyph, Func<Action, FrameworkElement> form)
     {
-        var mi = new MenuItem { Header = title, Icon = glyph, StaysOpenOnClick = true };
-        mi.Click += (_, _) =>
-        {
-            if (mi.Parent is not ContextMenu menu) return;
-            menu.Items.Clear();
-            menu.Items.Add(new MenuItem { Header = form(menu), StaysOpenOnClick = true, Focusable = false });
-        };
+        var mi = new MenuItem { Header = title, Icon = glyph };
+        mi.Click += (_, _) => ShowSheet(title, glyph, form);
         return mi;
     }
+
+    internal void ShowSheet(string title, string glyph, Func<Action, FrameworkElement> form)
+    {
+        SheetTitle.Text = title;
+        SheetGlyph.Text = glyph;
+        SheetBody.Content = form(HideSheet);
+        Sheet.Visibility = Visibility.Visible;
+        var pop = new DoubleAnimation(0.94, 1, Ms(260)) { EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
+        var scale = (ScaleTransform)SheetCard.RenderTransform;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        Sheet.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(160)));
+    }
+
+    void HideSheet()
+    {
+        var fade = new DoubleAnimation(0, Ms(120));
+        fade.Completed += (_, _) => { if (Sheet.Opacity == 0) { Sheet.Visibility = Visibility.Collapsed; SheetBody.Content = null; } };
+        Sheet.BeginAnimation(OpacityProperty, fade);
+    }
+
+    void OnSheetShade(object sender, MouseButtonEventArgs e) => HideSheet();
+    void OnSheetClose(object sender, RoutedEventArgs e) => HideSheet();
 
     static TextBox Field(StackPanel into, string label, string hint)
     {
         into.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 3) });
-        var box = new TextBox { Width = 260, ToolTip = hint };
+        var box = new TextBox { ToolTip = hint };
         System.Windows.Automation.AutomationProperties.SetName(box, label);
         into.Children.Add(box);
         return box;
     }
 
     // a note you write yourself: ZntchAI sees it in every conversation
-    FrameworkElement MemoryForm(ContextMenu menu)
+    FrameworkElement MemoryForm(Action close)
     {
-        var stack = new StackPanel { Margin = new Thickness(4) };
+        var stack = new StackPanel();
         var note = Field(stack, "Co ZntchAI ma pamiętać", "np. Mieszkam w Krakowie, ceny podawaj w zł");
         note.TextWrapping = TextWrapping.Wrap;
         note.AcceptsReturn = false;
@@ -464,35 +484,35 @@ public partial class SettingsWindow : Window
             Znatch.Agents.Memory.Write("- " + t.TrimStart('-', '*', ' '), append: true);
             Znatch.Agents.ZntchBrain.ForgetLoop(); // the next message already knows it
             Znatch.Agents.ZntchConfig.RefreshMemory?.Invoke();
-            menu.IsOpen = false;
+            close();
             AiMemory.BringIntoView();
         }
         add.Click += (_, _) => Save();
         note.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; Save(); } };
         stack.Children.Add(add);
-        menu.Opened += (_, _) => note.Focus();
         Dispatcher.InvokeAsync(() => note.Focus(), System.Windows.Threading.DispatcherPriority.Input);
         return stack;
     }
 
-    FrameworkElement PanelForm(ContextMenu menu)
+    internal FrameworkElement PanelForm(Action close)
     {
-        var stack = new StackPanel { Margin = new Thickness(4) };
+        var stack = new StackPanel();
         var name = Field(stack, "Nazwa", "np. Notion");
         var url = Field(stack, "Adres", "np. notion.so");
         var error = new TextBlock { FontSize = 11.5, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
         var add = new Button { Content = "Dodaj panel", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
-        add.Click += (_, _) => { if (AddPanel(name.Text, url.Text) is { } err) error.Text = err; else menu.IsOpen = false; };
+        void Add() { if (AddPanel(name.Text, url.Text) is { } err) error.Text = err; else close(); }
+        add.Click += (_, _) => Add();
+        url.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Add(); } };
         stack.Children.Add(error);
         stack.Children.Add(add);
-        menu.Opened += (_, _) => name.Focus();
         Dispatcher.InvokeAsync(() => name.Focus(), System.Windows.Threading.DispatcherPriority.Input);
         return stack;
     }
 
-    FrameworkElement ThemeForm(ContextMenu menu)
+    FrameworkElement ThemeForm(Action close)
     {
-        var stack = new StackPanel { Margin = new Thickness(4) };
+        var stack = new StackPanel();
         var name = Field(stack, "Nazwa", "np. Mój fiolet");
         var bg = Field(stack, "Tło (kolor #rrggbb)", "np. #0E0B16");
         var accent = Field(stack, "Akcent (kolor #rrggbb)", "np. #B67CFF");
@@ -532,7 +552,7 @@ public partial class SettingsWindow : Window
             App.AddCustomThemes();
             ReloadThemes();
             _changed();
-            menu.IsOpen = false;
+            close();
         };
         stack.Children.Add(error);
         stack.Children.Add(save);
@@ -548,7 +568,7 @@ public partial class SettingsWindow : Window
                 App.AddCustomThemes();
                 ReloadThemes();
                 _changed();
-                menu.IsOpen = false;
+                close();
             };
             stack.Children.Add(del);
         }
