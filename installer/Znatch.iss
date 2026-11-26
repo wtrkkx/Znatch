@@ -98,6 +98,24 @@ Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileA
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".pdf"; ValueType: string; ValueData: "ZnatchHTML"
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Znatch\Capabilities\FileAssociations"; ValueName: ".svg"; ValueType: string; ValueData: "ZnatchHTML"
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueName: "Znatch"; ValueType: string; ValueData: "Software\Clients\StartMenuInternet\Znatch\Capabilities"; Flags: uninsdeletevalue
+; what Chrome's per-user install also writes: Default apps may leave the app out of its list without them
+; (the ProgIds tie back to the app by the same AppUserModelID as the Start shortcut)
+Root: HKA; Subkey: "Software\Classes\ZnatchURL"; ValueName: "FriendlyTypeName"; ValueType: string; ValueData: "Znatch URL"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML"; ValueName: "FriendlyTypeName"; ValueType: string; ValueData: "Dokument Znatch"
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\Application"; ValueName: "ApplicationName"; ValueType: string; ValueData: "Znatch"
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\Application"; ValueName: "ApplicationIcon"; ValueType: string; ValueData: "{app}\Znatch.exe,0"
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\Application"; ValueName: "ApplicationDescription"; ValueType: string; ValueData: "Mała, szybka, cicha przeglądarka"
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\Application"; ValueName: "ApplicationCompany"; ValueType: string; ValueData: "Znatch"
+Root: HKA; Subkey: "Software\Classes\ZnatchURL\Application"; ValueName: "AppUserModelId"; ValueType: string; ValueData: "Znatch.Browser"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\Application"; ValueName: "ApplicationName"; ValueType: string; ValueData: "Znatch"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\Application"; ValueName: "ApplicationIcon"; ValueType: string; ValueData: "{app}\Znatch.exe,0"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\Application"; ValueName: "ApplicationDescription"; ValueType: string; ValueData: "Mała, szybka, cicha przeglądarka"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\Application"; ValueName: "ApplicationCompany"; ValueType: string; ValueData: "Znatch"
+Root: HKA; Subkey: "Software\Classes\ZnatchHTML\Application"; ValueName: "AppUserModelId"; ValueType: string; ValueData: "Znatch.Browser"
+Root: HKA; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueName: "ZnatchHTML"; ValueType: none; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueName: "ZnatchHTML"; ValueType: none; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\Znatch.exe"; ValueType: string; ValueData: "{app}\Znatch.exe"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\Znatch.exe"; ValueName: "Path"; ValueType: string; ValueData: "{app}"
 
 [Run]
 ; Windows caches taskbar and Start icons: refresh them so an updated logo shows at once
