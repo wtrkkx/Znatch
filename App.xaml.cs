@@ -60,6 +60,8 @@ public partial class App : Application
         // "Znatch.exe --cli …" talks to the running Znatch and ends; no window
         var args = Environment.GetCommandLineArgs();
         if (Array.IndexOf(args, "--cli") is var ci and > 0) Environment.Exit(Cli.Run(args[(ci + 1)..]));
+        // started as admin by Settings' "Ustaw jako domyślną": register for the whole PC and end, no window
+        if (args.Contains("--register-browser")) Environment.Exit(SettingsWindow.RegisterForAll());
         // as the default browser: a clicked link goes to the Znatch that's already open, no second window
         if (!args.Contains("--smoke") && !args.Contains("--kiosk") && Znatch.MainWindow.UrlArgs().ToList() is { Count: > 0 } targets && Cli.TrySend(targets)) Environment.Exit(0);
         // a restart: the previous Znatch first finishes writing its files

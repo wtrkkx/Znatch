@@ -355,12 +355,67 @@ public partial class SettingsWindow : Window
         DefaultBtn.Visibility = links && files ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    void OnMakeDefault(object sender, RoutedEventArgs e)
+    // Windows Settings (Default apps) leaves out browsers registered only for one user: the installer's per-user keys
+    // are not enough to be chosen there. So the same registration also goes under HKLM, once, with the admin's OK.
+    // shortcut: the uninstaller (per-user) can't remove these HKLM keys; upgrade to an all-users install if that matters.
+    internal static (string Key, string Name, string Value)[] MachineKeys(string exe)
     {
-        // Windows 11 opens Znatch's own page there (the installer registers it): one click on "Ustaw domyślną".
-        // First a nudge that the registration changed, or Settings may not list Znatch until you sign in again.
+        const string c = @"Software\Clients\StartMenuInternet\Znatch";
+        return
+        [
+            (@"Software\Classes\ZnatchURL", "", "Znatch URL"), (@"Software\Classes\ZnatchURL", "FriendlyTypeName", "Znatch URL"), (@"Software\Classes\ZnatchURL", "URL Protocol", ""),
+            (@"Software\Classes\ZnatchURL\DefaultIcon", "", exe + ",0"), (@"Software\Classes\ZnatchURL\shell\open\command", "", $"\"{exe}\" \"%1\""),
+            (@"Software\Classes\ZnatchHTML", "", "Dokument Znatch"), (@"Software\Classes\ZnatchHTML", "FriendlyTypeName", "Dokument Znatch"),
+            (@"Software\Classes\ZnatchHTML\DefaultIcon", "", exe + ",0"), (@"Software\Classes\ZnatchHTML\shell\open\command", "", $"\"{exe}\" \"%1\""),
+            (c, "", "Znatch"), (c + @"\DefaultIcon", "", exe + ",0"), (c + @"\shell\open\command", "", $"\"{exe}\""),
+            (c + @"\Capabilities", "ApplicationName", "Znatch"), (c + @"\Capabilities", "ApplicationDescription", "Mała, szybka, cicha przeglądarka"),
+            (c + @"\Capabilities", "ApplicationIcon", exe + ",0"), (c + @"\Capabilities\StartMenu", "StartMenuInternet", "Znatch"),
+            (c + @"\Capabilities\URLAssociations", "http", "ZnatchURL"), (c + @"\Capabilities\URLAssociations", "https", "ZnatchURL"),
+            (c + @"\Capabilities\FileAssociations", ".htm", "ZnatchHTML"), (c + @"\Capabilities\FileAssociations", ".html", "ZnatchHTML"),
+            (c + @"\Capabilities\FileAssociations", ".xhtml", "ZnatchHTML"), (c + @"\Capabilities\FileAssociations", ".shtml", "ZnatchHTML"),
+            (c + @"\Capabilities\FileAssociations", ".svg", "ZnatchHTML"), (c + @"\Capabilities\FileAssociations", ".pdf", "ZnatchHTML"),
+            (@"Software\RegisteredApplications", "Znatch", c + @"\Capabilities"),
+        ];
+    }
+
+    // "Znatch.exe --register-browser", started elevated by the button below
+    internal static int RegisterForAll()
+    {
+        try
+        {
+            foreach (var (key, name, value) in MachineKeys(Environment.ProcessPath!))
+            {
+                using var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(key);
+                k.SetValue(name, value);
+            }
+            SHChangeNotify(0x08000000 /*SHCNE_ASSOCCHANGED*/, 0, IntPtr.Zero, IntPtr.Zero);
+            return 0;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { return 1; }
+    }
+
+    // registered for the whole PC, and for this very Znatch.exe (not an older install somewhere else)
+    static bool RegisteredForAll()
+    {
+        using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"Software\Clients\StartMenuInternet\Znatch\shell\open\command");
+        return k?.GetValue("") as string == $"\"{Environment.ProcessPath}\"";
+    }
+
+    async void OnMakeDefault(object sender, RoutedEventArgs e)
+    {
+        if (!RegisteredForAll())
+        {
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--register-browser") { UseShellExecute = true, Verb = "runas" });
+                if (p != null) await p.WaitForExitAsync();
+            }
+            catch (System.ComponentModel.Win32Exception) { } // the admin prompt was declined: Settings may still not list Znatch
+        }
+        // Windows 11 opens Znatch's own page there: one click on "Ustaw domyślną". The nudge first, or Settings may keep an old list.
         SHChangeNotify(0x08000000 /*SHCNE_ASSOCCHANGED*/, 0, IntPtr.Zero, IntPtr.Zero);
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=Znatch") { UseShellExecute = true }); }
+        var page = RegisteredForAll() ? "registeredAppMachine=Znatch" : "registeredAppUser=Znatch";
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps?" + page) { UseShellExecute = true }); }
         catch (System.ComponentModel.Win32Exception) { }
         Activated -= OnBackFromWindows;
         Activated += OnBackFromWindows;

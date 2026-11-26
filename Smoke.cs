@@ -1066,7 +1066,12 @@ public partial class MainWindow
             Check("the + in the corner shows on ZntchAI, tool names are in Polish", sw.PageAdd.IsVisible && Znatch.Agents.ZntchConfig.ToolName("open_tab") == "Otwieranie stron");
             sw.TabCustom.IsChecked = true; await Task.Delay(500);
             Check("no + where there is nothing to add", !sw.PageAdd.IsVisible);
-            using (var latest = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoiceLatest\ProgId"))
+            var machine = SettingsWindow.MachineKeys(@"C:\Z\Znatch.exe");
+            Check("the whole-PC registration lists Znatch for https and links its open command",
+                  machine.Any(m => m.Key == @"Software\RegisteredApplications" && m.Name == "Znatch")
+                  && machine.Any(m => m.Key.EndsWith(@"\URLAssociations") && m.Name == "https" && m.Value == "ZnatchURL")
+                  && machine.Any(m => m.Key == @"Software\Classes\ZnatchURL\shell\open\command" && m.Value == "\"C:\\Z\\Znatch.exe\" \"%1\""));
+            using (var latest =Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoiceLatest\ProgId"))
                 Check($"default browser is read from the key new Windows writes ({SettingsWindow.Chosen(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https")})",
                       latest?.GetValue("ProgId") is not string latestId || SettingsWindow.Chosen(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https") == latestId);
             ShotOf(sw, "ui-settings-custom.png");
