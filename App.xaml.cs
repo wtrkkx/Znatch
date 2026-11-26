@@ -5,12 +5,12 @@ using Microsoft.Win32;
 
 namespace Znatch;
 
-public record ThemeDef(string Name, Color Bg, Color Accent, bool Light)
+public record ThemeDef(string Name, Color Bg, Color Accent, bool Light, bool Custom = false)
 {
     // the theme tile shows the accent as it is used: flat
     public Brush Swatch => new SolidColorBrush(Accent);
     // Miller: the theme picker shows three small chunks instead of one grid of 15
-    public string Group => Name == "Jak w systemie" ? "Automatyczny" : Light ? "Jasne" : "Ciemne";
+    public string Group => Custom ? "Własne" : Name == "Jak w systemie" ? "Automatyczny" : Light ? "Jasne" : "Ciemne";
 }
 
 public partial class App : Application
@@ -100,6 +100,7 @@ public partial class App : Application
         var s = Settings.Current; // theme names from 0.1.0
         s.Theme = s.Theme switch { "Dark" => "czern", "Light" => "biel", "System" => "system", var k => k };
         if (s.AgentName == "Asystent") s.AgentName = "ZntchAI"; // the assistant's new name (0.9.2)
+        AddCustomThemes();
         ApplyTheme();
         Backup.BeforeUpdate(); // a new version: keep a copy of what the old one left
         base.OnStartup(e);
@@ -119,6 +120,23 @@ public partial class App : Application
 
     // returns false (and touches nothing) when the effective theme is already applied: replacing the theme
     // restyles every control, which made the whole UI jump on any unrelated settings change
+    // your own themes (Settings → Wygląd → „+”) join the built-in ones under keys "own-<id>"
+    public static void AddCustomThemes()
+    {
+        foreach (var k in Themes.Keys.Where(k => k.StartsWith("own-")).ToList()) Themes.Remove(k);
+        foreach (var t in Settings.Current.CustomThemes)
+            if (ParseColor(t.Bg) is { } bg && ParseColor(t.Accent) is { } accent)
+                Themes["own-" + t.Id] = new ThemeDef(t.Name, bg, accent, Luminance(bg) > 0.5, Custom: true);
+    }
+
+    public static Color? ParseColor(string hex)
+    {
+        try { return (Color)ColorConverter.ConvertFromString(hex.StartsWith('#') ? hex : "#" + hex); }
+        catch (FormatException) { return null; }
+    }
+
+    public static double Luminance(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+
     public static bool ApplyTheme()
     {
         var name = EffectiveTheme;

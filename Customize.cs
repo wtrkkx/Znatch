@@ -6,6 +6,17 @@ public sealed class CustomOption(string group, string label, string note, Func<S
     public string Group { get; } = group;
     public string Label { get; } = label;
     public string Note { get; } = note;
+    // a glyph per switch (Segoe Fluent Icons), so the list reads at a glance
+    public string Glyph => Glyphs.GetValueOrDefault(Label, "");
+
+    static readonly Dictionary<string, string> Glyphs = new()
+    {
+        ["Tryb oszczędzania RAM"] = "", ["Zakładki w pasku bocznym"] = "", ["Tylko ikony"] = "", ["Przestrzenie"] = "",
+        ["Tryb kompaktowy"] = "", ["Logo znatch."] = "", ["Przycisk położenia kart"] = "", ["Wiersz „Nowa karta”"] = "",
+        ["Pasek paneli bocznych"] = "", ["Schowany / pływający pasek kart"] = "", ["Zegar"] = "", ["Ostatnio odwiedzane"] = "",
+        ["Logo"] = "", ["Przyciski Prywatnie i Przez Tor"] = "", ["Skróty"] = "", ["Odpowiedzi AI w nakładce"] = "",
+        ["Przycisk „Zapytaj AI” nad zaznaczonym tekstem"] = "", ["Zakładki"] = "",
+    };
     public bool On
     {
         get => get(Settings.Current);

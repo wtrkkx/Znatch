@@ -57,6 +57,10 @@
                 <DockPanel DockPanel.Dock="Top" Margin="24,18,14,0">
                     <Button DockPanel.Dock="Right" Content="&#xE8BB;" Style="{StaticResource Close}" Click="OnCloseClick"
                             ToolTip="Zamknij (Esc)" AutomationProperties.Name="Zamknij ustawienia" />
+                    <!-- "+" in the top corner: what can be added on this page (a theme, a panel, a connector, an agent) -->
+                    <Button x:Name="PageAdd" DockPanel.Dock="Right" Content="&#xE710;" Style="{StaticResource Close}" FontSize="15"
+                            Foreground="{DynamicResource ZAccent}" Margin="0,0,4,0" Click="OnPageAdd"
+                            ToolTip="Dodaj" AutomationProperties.Name="Dodaj" />
                     <TextBlock Text="Ustawienia" Style="{StaticResource Heading}" FontSize="32" Margin="0,0,0,-4"
                                VerticalAlignment="Center" />
                 </DockPanel>
@@ -186,16 +190,10 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="Własny panel" Style="{StaticResource Label}" />
-                            <Border Style="{StaticResource Card}">
+                            <TextBlock x:Name="CustomLabel" Text="Twoje panele" Style="{StaticResource Label}" />
+                            <Border x:Name="CustomBox" Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="Dodaj" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="OnAddPanel" />
-                                        <TextBox x:Name="NewPanelName" DockPanel.Dock="Left" Width="140" Margin="0,0,8,0"
-                                                 AutomationProperties.Name="Nazwa panelu" ToolTip="Nazwa" />
-                                        <TextBox x:Name="NewPanelUrl" AutomationProperties.Name="Adres panelu" ToolTip="Adres, np. notion.so" />
-                                    </DockPanel>
-                                    <ItemsControl x:Name="CustomList" Margin="0,8,0,0" Focusable="False">
+                                    <ItemsControl x:Name="CustomList" Focusable="False">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <DockPanel Margin="0,4">
@@ -334,12 +332,12 @@
                             <!-- model, permissions, agents: built in code (Ai/ZntchConfig.cs) -->
                             <TextBlock Text="Model" Style="{StaticResource Label}" />
                             <ContentControl x:Name="AiModel" Focusable="False" />
-                            <TextBlock Text="Uprawnienia" Style="{StaticResource Label}" />
-                            <ContentControl x:Name="AiPermissions" Focusable="False" />
                             <TextBlock Text="Agenci" Style="{StaticResource Label}" />
                             <ContentControl x:Name="AiAgents" Focusable="False" />
                             <TextBlock Text="Konektory" Style="{StaticResource Label}" />
                             <ContentControl x:Name="AiMcp" Focusable="False" />
+                            <TextBlock Text="Uprawnienia narzędzi" Style="{StaticResource Label}" />
+                            <ContentControl x:Name="AiPermissions" Focusable="False" />
                         </StackPanel>
                     </ScrollViewer>
 

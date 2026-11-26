@@ -31,6 +31,25 @@ public static class ZntchConfig
         ["close_tab"] = "Twoje karty: pyta",
     };
 
+    // what each tool does, in plain Polish (the code name stays small underneath)
+    public static readonly Dictionary<string, string> ToolNames = new()
+    {
+        ["list_tabs"] = "Lista kart", ["open_tab"] = "Otwieranie stron", ["close_tab"] = "Zamykanie kart", ["switch_tab"] = "Przełączanie kart",
+        ["group_tabs"] = "Grupowanie kart", ["split_view"] = "Podział widoku", ["pin_tab"] = "Przypinanie kart",
+        ["read_page"] = "Czytanie strony", ["screenshot"] = "Zrzut ekranu", ["click"] = "Klikanie", ["type"] = "Pisanie w polach",
+        ["scroll"] = "Przewijanie", ["wait_for"] = "Czekanie na stronę", ["run_js"] = "Uruchamianie kodu",
+        ["search_history"] = "Szukanie w historii", ["list_bookmarks"] = "Zakładki", ["add_bookmark"] = "Dodawanie zakładek",
+        ["list_spaces"] = "Przestrzenie", ["switch_space"] = "Zmiana przestrzeni", ["list_downloads"] = "Pobrane pliki",
+        ["read_memory"] = "Czytanie pamięci", ["write_memory"] = "Zapis w pamięci", ["run_skill"] = "Umiejętności",
+        ["schedule_task"] = "Planowanie zadań", ["list_tasks"] = "Zaplanowane zadania", ["cancel_task"] = "Usuwanie zadań",
+        ["delegate"] = "Zlecanie agentom", ["create_agent"] = "Tworzenie agentów", ["ask_user"] = "Pytanie Ciebie",
+    };
+
+    public static string ToolName(string tool) => ToolNames.GetValueOrDefault(tool, tool);
+
+    // the "+" in the top corner of Settings → ZntchAI starts these (set by the cards on screen)
+    public static Action? AddConnector, AddLocalServer, AddAgent;
+
     static TextBlock Muted(string text, double size = 12)
     {
         var t = new TextBlock { Text = text, FontSize = size, Opacity = 0.65, TextWrapping = TextWrapping.Wrap };
@@ -81,7 +100,7 @@ public static class ZntchConfig
         return Card(stack);
     }
 
-    // a row per tool: Pozwól / Pytaj / Nie
+    // a collapsed group per kind of tool; open one to set Pozwól / Pytaj / Nie for each tool in it
     public static FrameworkElement PermissionsCard()
     {
         var stack = new StackPanel();
@@ -89,7 +108,7 @@ public static class ZntchConfig
         var defs = MainWindow.AgentTools.Append(SubAgents.DelegateTool()).Append(SubAgents.CreateAgentTool).Append(ZntchBrain.AskUserTool).ToDictionary(t => t.Name);
         foreach (var (group, tools) in Groups)
         {
-            stack.Children.Add(Label(group));
+            var rows = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
             foreach (var name in tools)
             {
                 if (!defs.TryGetValue(name, out var def)) continue;
@@ -97,14 +116,24 @@ public static class ZntchConfig
                 var seg = Segment(name);
                 DockPanel.SetDock(seg, Dock.Right);
                 row.Children.Add(seg);
-                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-                var title = new TextBlock { Text = name, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, ToolTip = def.Description };
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), ToolTip = def.Description };
+                var title = new TextBlock { Text = ToolName(name), FontWeight = FontWeights.SemiBold };
                 title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
                 text.Children.Add(title);
-                if (Locked.TryGetValue(name, out var note)) text.Children.Add(Muted("🔒 " + note, 11));
+                var sub = Muted(name + (Locked.TryGetValue(name, out var note) ? "  ·  🔒 " + note : ""), 11);
+                sub.FontFamily = new FontFamily("Cascadia Mono, Consolas, Segoe UI");
+                text.Children.Add(sub);
                 row.Children.Add(text);
-                stack.Children.Add(row);
+                rows.Children.Add(row);
             }
+            var asking = tools.Count(t => Permissions.Of(t) != Permissions.Allow);
+            var header = new TextBlock { FontWeight = FontWeights.SemiBold };
+            header.Inlines.Add(new System.Windows.Documents.Run(group));
+            header.Inlines.Add(new System.Windows.Documents.Run($"   {tools.Length} narzędzi" + (asking > 0 ? $" · {asking} pyta lub wyłączone" : " · wszystkie dozwolone")) { FontWeight = FontWeights.Normal, FontSize = 11.5 });
+            header.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            var ex = new Expander { Header = header, Content = rows, IsExpanded = false, Margin = new Thickness(0, 6, 0, 0) };
+            ex.SetResourceReference(Control.ForegroundProperty, "ZText");
+            stack.Children.Add(ex);
         }
         return Card(stack);
     }
@@ -145,15 +174,10 @@ public static class ZntchConfig
             host.Children.Add(Muted("Konektory dają ZntchAI dostęp do innych usług (np. Composio, GitHub), jak w Claude. Dodaj adres URL konektora i kliknij Połącz: " +
                                     "zalogujesz się w karcie Znatch, a token trafi do Menedżera poświadczeń Windows. Narzędzia konektorów pytają przed użyciem."));
             foreach (var s in Settings.Current.McpServers.ToList()) host.Children.Add(Row(s));
-            var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var add = ChatRender.Pill("+ Dodaj własny konektor", "Nazwa i adres URL konektora (np. https://connect.composio.dev/mcp)",
-                () => { host.Children.Clear(); host.Children.Add(RemoteForm(name => { Changed(null); Refresh(); Connect(name); }, Refresh)); });
-            var local = ChatRender.Pill("Zaawansowane: serwer lokalny", "Polecenie uruchamiane na tym komputerze (np. npx @playwright/mcp@latest)",
-                () => { host.Children.Clear(); host.Children.Add(LocalForm(() => { Changed(null); Refresh(); }, Refresh)); });
-            local.Margin = new Thickness(6, 0, 0, 0);
-            buttons.Children.Add(add);
-            buttons.Children.Add(local);
-            host.Children.Add(buttons);
+            if (Settings.Current.McpServers.Count == 0) host.Children.Add(Muted("Nie masz jeszcze konektorów: „+” w prawym górnym rogu → Dodaj własny konektor.", 11.5));
+            // the "+" in the corner of Settings → ZntchAI opens these forms here
+            AddConnector = () => { host.Children.Clear(); host.Children.Add(RemoteForm(name => { Changed(null); Refresh(); Connect(name); }, Refresh)); host.BringIntoView(); };
+            AddLocalServer = () => { host.Children.Clear(); host.Children.Add(LocalForm(() => { Changed(null); Refresh(); }, Refresh)); host.BringIntoView(); };
         }
 
         // sign in, then fetch its tools so their permissions can be set right away
@@ -361,38 +385,104 @@ public static class ZntchConfig
 
     // ---------- agents: the list and the builder ----------
 
-    public static FrameworkElement AgentsCard()
+    // what each agent looks like: its glyph (Segoe Fluent Icons)
+    static string AgentGlyph(string name) => name switch
+    {
+        "badacz" => "\uE721", "operator" => "\uE70F", "obserwator" => "\uE890", "streszczacz" => "\uE8A5", _ => "\uE99A",
+    };
+
+    // agents as tiles: icon, name, what it does, model and tools in Polish; click a tile to change it.
+    // withAdd: its own "+ Nowy agent" tile (in the chat's agents window; Settings has the "+" in the corner)
+    public static FrameworkElement AgentsCard(bool withAdd = false)
     {
         var host = new StackPanel();
         void Refresh()
         {
             host.Children.Clear();
-            host.Children.Add(Muted("Agent to plik Markdown: nazwa, co robi, instrukcje i wąska lista narzędzi. ZntchAI zleca mu zadania (delegate); pracuje w swojej karcie w tle."));
-            foreach (var a in AgentDefs.All())
-            {
-                var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-                var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                buttons.Children.Add(ChatRender.Pill("Edytuj", $"Zmień agenta {a.Name}", () => { host.Children.Clear(); host.Children.Add(Builder(a, Refresh)); }));
-                if (AgentDefs.IsOwn(a.Name))
-                    buttons.Children.Add(ChatRender.Pill("Usuń", $"Usuń agenta {a.Name}", () =>
-                    {
-                        if (MessageBox.Show($"Usunąć agenta „{a.Name}”?", "ZntchAI", MessageBoxButton.YesNo) == MessageBoxResult.Yes) { AgentDefs.Delete(a.Name); Refresh(); }
-                    }));
-                DockPanel.SetDock(buttons, Dock.Right);
-                row.Children.Add(buttons);
-                var text = new StackPanel();
-                var title = new TextBlock { Text = a.Name + (AgentDefs.IsOwn(a.Name) ? "" : "  · wbudowany"), FontWeight = FontWeights.SemiBold };
-                title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
-                text.Children.Add(title);
-                text.Children.Add(Muted($"{a.Description} · {Models.Of(a.Model).Label} · {string.Join(", ", a.Tools)}", 11.5));
-                row.Children.Add(text);
-                host.Children.Add(row);
-            }
-            var add = ChatRender.Pill("+ Nowy agent", "Zbuduj własnego agenta", () => { host.Children.Clear(); host.Children.Add(Builder(null, Refresh)); });
-            add.Margin = new Thickness(0, 12, 0, 0);
-            add.HorizontalAlignment = HorizontalAlignment.Left;
-            host.Children.Add(add);
+            host.Children.Add(Muted("Agenci to pomocnicy ZntchAI: każdy ma swoją rolę i wąski zestaw narzędzi, pracuje w swojej karcie w tle i oddaje krótkie podsumowanie."));
+            var tiles = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            foreach (var a in AgentDefs.All()) tiles.Children.Add(Tile(a));
+            if (withAdd) tiles.Children.Add(NewTile());
+            host.Children.Add(tiles);
+            AddAgent = () => { host.Children.Clear(); host.Children.Add(Builder(null, Refresh)); host.BringIntoView(); };
         }
+
+        Border Shell(UIElement child, string tip, Action click)
+        {
+            var b = new Border { Width = 206, MinHeight = 150, CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Margin = new Thickness(0, 0, 10, 10),
+                                 BorderThickness = new Thickness(1), Child = child, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = tip,
+                                 RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+            b.SetResourceReference(Border.BackgroundProperty, "ZField");
+            b.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
+            // a gentle lift under the pointer
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            void Lift(double to)
+            {
+                var st = (ScaleTransform)b.RenderTransform;
+                foreach (var dp in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+                    st.BeginAnimation(dp, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+            b.MouseEnter += (_, _) => { Lift(1.025); b.SetResourceReference(Border.BorderBrushProperty, "ZAccent"); };
+            b.MouseLeave += (_, _) => { Lift(1); b.SetResourceReference(Border.BorderBrushProperty, "ZEdge"); };
+            b.MouseLeftButtonUp += (_, _) => click();
+            System.Windows.Automation.AutomationProperties.SetName(b, tip);
+            return b;
+        }
+
+        FrameworkElement Badge(string glyph)
+        {
+            var g = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), HorizontalAlignment = HorizontalAlignment.Left,
+                                 Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
+                                                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White } };
+            g.Background = new LinearGradientBrush(Color.FromRgb(0xB6, 0x7C, 0xFF), Color.FromRgb(0x7A, 0xA2, 0xFF), 45);
+            return g;
+        }
+
+        Border Tile(AgentDef a)
+        {
+            var stack = new StackPanel();
+            var top = new DockPanel();
+            if (AgentDefs.IsOwn(a.Name))
+            {
+                var del = new Button { Content = "\uE74D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Padding = new Thickness(6), Background = Brushes.Transparent,
+                                       BorderThickness = new Thickness(0), ToolTip = $"Usuń agenta {a.Name}", Cursor = System.Windows.Input.Cursors.Hand };
+                del.SetResourceReference(Control.ForegroundProperty, "ZMuted");
+                System.Windows.Automation.AutomationProperties.SetName(del, $"Usuń agenta {a.Name}");
+                del.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (MessageBox.Show($"Usunąć agenta „{a.Name}”?", "ZntchAI", MessageBoxButton.YesNo) == MessageBoxResult.Yes) { AgentDefs.Delete(a.Name); Refresh(); }
+                };
+                DockPanel.SetDock(del, Dock.Right);
+                top.Children.Add(del);
+            }
+            top.Children.Add(Badge(AgentGlyph(a.Name)));
+            stack.Children.Add(top);
+            var title = new TextBlock { Text = char.ToUpper(a.Name[0]) + a.Name[1..], FontWeight = FontWeights.SemiBold, FontSize = 14.5, Margin = new Thickness(0, 10, 0, 2) };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            stack.Children.Add(title);
+            var what = Muted(a.Description, 11.5);
+            what.MaxHeight = 48;
+            what.TextTrimming = TextTrimming.WordEllipsis;
+            stack.Children.Add(what);
+            var tools = string.Join(", ", a.Tools.Select(ToolName));
+            var meta = Muted($"{Models.Of(a.Model).Label.Split(" (")[0]} · {a.Tools.Length} narzędzi" + (AgentDefs.IsOwn(a.Name) ? " · Twój" : ""), 11);
+            meta.Margin = new Thickness(0, 8, 0, 0);
+            meta.ToolTip = "Narzędzia: " + tools;
+            stack.Children.Add(meta);
+            return Shell(stack, $"{a.Name}: kliknij, żeby zmienić · {tools}", () => { host.Children.Clear(); host.Children.Add(Builder(a, Refresh)); });
+        }
+
+        Border NewTile()
+        {
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(new TextBlock { Text = "\uE710", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.8 });
+            var t = new TextBlock { Text = "Nowy agent", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            stack.Children.Add(t);
+            return Shell(stack, "Zbuduj własnego agenta", () => { host.Children.Clear(); host.Children.Add(Builder(null, Refresh)); });
+        }
+
         Refresh();
         return Card(host);
     }
@@ -417,7 +507,7 @@ public static class ZntchConfig
         var checks = new WrapPanel();
         foreach (var t in MainWindow.AgentTools)
         {
-            var c = new CheckBox { Content = t.Name, IsChecked = edit?.Tools.Contains(t.Name) == true, Margin = new Thickness(0, 2, 14, 2), ToolTip = t.Description };
+            var c = new CheckBox { Content = ToolName(t.Name), Tag = t.Name, IsChecked = edit?.Tools.Contains(t.Name) == true, Margin = new Thickness(0, 2, 14, 2), ToolTip = t.Name + ": " + t.Description };
             c.SetResourceReference(Control.ForegroundProperty, "ZText");
             checks.Children.Add(c);
         }
@@ -432,7 +522,7 @@ public static class ZntchConfig
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         buttons.Children.Add(ChatRender.Pill("Zapisz", "Zapisz agenta", () =>
         {
-            var tools = checks.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Content).ToArray();
+            var tools = checks.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Tag).ToArray();
             if (name.Text.Trim().Length == 0 || tools.Length == 0 || role.Text.Trim().Length == 0) { error.Text = "Potrzebna nazwa, instrukcje i co najmniej jedno narzędzie."; return; }
             var def = new AgentDef(name.Text.Trim(), desc.Text.Trim(), ((ModelInfo)model.SelectedItem).Id, tools,
                                    Math.Clamp(int.TryParse(steps.Text, out var n) ? n : 15, 1, 40), role.Text.Trim());
@@ -451,7 +541,7 @@ public static class ZntchConfig
         var w = new Window
         {
             Owner = owner, Title = "Agenci ZntchAI", Width = 460, Height = 620, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = new ScrollViewer { Content = new Border { Padding = new Thickness(14), Child = AgentsCard() }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Content = new ScrollViewer { Content = new Border { Padding = new Thickness(14), Child = AgentsCard(withAdd: true) }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             FontFamily = ChatRender.Text, ShowInTaskbar = false,
         };
         w.SetResourceReference(Window.BackgroundProperty, "ZBg");

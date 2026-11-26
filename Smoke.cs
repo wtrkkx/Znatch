@@ -1011,6 +1011,19 @@ public partial class MainWindow
             Check($"settings: an Asystent tab with the switch and the key, all tabs visible ({lastTab:0} of {sw.CardBox.ActualWidth:0})",
                   sw.PageAi.IsVisible && sw.AiBox.IsVisible && sw.KeyBox.IsVisible && lastTab <= sw.CardBox.ActualWidth - 10);
             ShotOf(sw, "ui-settings-ai.png");
+            sw.PageAi.ScrollToVerticalOffset(sw.AiAgents.TranslatePoint(new Point(), (UIElement)sw.PageAi.Content).Y - 40); await Task.Delay(400);
+            ShotOf(sw, "ui-settings-agents.png");
+            sw.PageAi.ScrollToEnd(); await Task.Delay(400);
+            ShotOf(sw, "ui-settings-perms.png");
+            sw.PageAi.ScrollToTop();
+            Check("the + in the corner shows on ZntchAI, tool names are in Polish", sw.PageAdd.IsVisible && Znatch.Agents.ZntchConfig.ToolName("open_tab") == "Otwieranie stron");
+            sw.TabCustom.IsChecked = true; await Task.Delay(500);
+            Check("no + where there is nothing to add", !sw.PageAdd.IsVisible);
+            ShotOf(sw, "ui-settings-custom.png");
+            S.CustomThemes.Add(new CustomTheme("t1", "Mój fiolet", "#0E0B16", "#B67CFF"));
+            App.AddCustomThemes();
+            Check("your own theme joins the themes, in its own group", App.Themes.TryGetValue("own-t1", out var ownTheme) && ownTheme.Group == "Własne" && !ownTheme.Light);
+            S.CustomThemes.Clear(); App.AddCustomThemes();
             sw.TabSearch.IsChecked = true; await Task.Delay(500);
             ShotOf(sw, "ui-settings-search.png");
             sw.Close();

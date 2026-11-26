@@ -1,4 +1,4 @@
-﻿<Application x:Class="Znatch.App"
+<Application x:Class="Znatch.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Znatch"
@@ -355,10 +355,18 @@
         <!-- a customization switch (Settings → Dostosuj, welcome screen); windows catch its Click to save -->
         <DataTemplate x:Key="OptionTemplate" DataType="{x:Type local:CustomOption}">
             <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
-                <StackPanel>
-                    <TextBlock Text="{Binding Label}" />
-                    <TextBlock Text="{Binding Note}" Style="{StaticResource Muted}" />
-                </StackPanel>
+                <DockPanel>
+                    <!-- its glyph in a soft tile -->
+                    <Border DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="9" Margin="0,0,12,0" VerticalAlignment="Center"
+                            Background="{DynamicResource ZField}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                        <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource Icons}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource ZAccent}" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Label}" />
+                        <TextBlock Text="{Binding Note}" Style="{StaticResource Muted}" />
+                    </StackPanel>
+                </DockPanel>
             </CheckBox>
         </DataTemplate>
 
@@ -436,6 +444,10 @@
                                     <TextBlock x:Name="Tick" DockPanel.Dock="Left" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                FontSize="11" Width="20" VerticalAlignment="Center" Visibility="Collapsed"
                                                Foreground="{DynamicResource ZAccent}" />
+                                    <!-- an optional glyph (MenuItem.Icon = "") in front of the label -->
+                                    <ContentPresenter x:Name="Glyph" DockPanel.Dock="Left" ContentSource="Icon" Width="26" VerticalAlignment="Center"
+                                                      TextElement.FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" TextElement.FontSize="13"
+                                                      Opacity="0.85" />
                                     <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                FontSize="9" Margin="16,0,0,0" VerticalAlignment="Center" Opacity="0.6" Visibility="Collapsed" />
                                     <TextBlock x:Name="Keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Margin="28,0,0,0"
@@ -457,6 +469,9 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource ZHover}" />
+                            </Trigger>
+                            <Trigger Property="Icon" Value="{x:Null}">
+                                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                             </Trigger>
                             <Trigger Property="IsCheckable" Value="True">
                                 <Setter TargetName="Tick" Property="Visibility" Value="Hidden" />

@@ -49,6 +49,8 @@ public record PanelDef(string Name, string Url, string Mono, string Group, strin
 // Credential Manager; TokenEnv names the variable a local server reads it from (a URL sends it as Bearer).
 public record McpServer(string Name, string Command = "", string Url = "", string TokenEnv = "", bool Enabled = true, string[]? Tools = null);
 
+public record CustomTheme(string Id, string Name, string Bg, string Accent);
+
 public record SpaceDef(string Id, string Name, string Glyph, bool Fresh, string? Theme = null, string? Color = null, string? Profile = null)
 {
     // the engine profile (logins, cookies): null = the shared one; a fresh space has its own; Profile = another space's
@@ -137,6 +139,7 @@ public sealed class Settings
     public List<SpaceDef> Spaces { get; set; } = [new("main", "Główna", "\uE80F", false)];
     public string Space { get; set; } = "main";
     public bool ShowSpaces { get; set; } = true;
+    public List<CustomTheme> CustomThemes { get; set; } = []; // your own themes: background and accent
     public Dictionary<string, string> SpaceRules { get; set; } = []; // site → space it always opens in
 
     public static readonly Settings Current = Store.Load("settings.json", new Settings());

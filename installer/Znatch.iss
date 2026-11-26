@@ -28,6 +28,8 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
+; tells Windows the browser registration changed, so Settings → Default apps lists Znatch at once
+ChangesAssociations=yes
 
 [Languages]
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"

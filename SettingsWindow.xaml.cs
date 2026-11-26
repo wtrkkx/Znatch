@@ -211,6 +211,7 @@ public partial class SettingsWindow : Window
         unblur.Completed += (_, _) => page.Effect = null; // a blur left on would cost every frame
         blur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, unblur);
         _page = i;
+        PageAdd.Visibility = page == PageLook || page == PagePanels || page == PageAi ? Visibility.Visible : Visibility.Collapsed;
         MoveIndicator(animate: IsLoaded);
     }
 
@@ -329,6 +330,8 @@ public partial class SettingsWindow : Window
 
     // ---------- default browser: only the user may choose it in Windows, so this opens Znatch's page in Default apps ----------
 
+    [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);
+
     internal static bool IsDefault()
     {
         using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
@@ -345,7 +348,9 @@ public partial class SettingsWindow : Window
 
     void OnMakeDefault(object sender, RoutedEventArgs e)
     {
-        // Windows 11 opens Znatch's own page there (the installer registers it): one click on "Ustaw domyślną"
+        // Windows 11 opens Znatch's own page there (the installer registers it): one click on "Ustaw domyślną".
+        // First a nudge that the registration changed, or Settings may not list Znatch until you sign in again.
+        SHChangeNotify(0x08000000 /*SHCNE_ASSOCCHANGED*/, 0, IntPtr.Zero, IntPtr.Zero);
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=Znatch") { UseShellExecute = true }); }
         catch (System.ComponentModel.Win32Exception) { }
         Activated -= OnBackFromWindows;
@@ -388,34 +393,159 @@ public partial class SettingsWindow : Window
     {
         PanelGroups.ItemsSource = SharedUi.PanelGroups();
         CustomList.ItemsSource = Settings.Current.CustomPanels.ToList();
+        CustomLabel.Visibility = CustomBox.Visibility = Settings.Current.CustomPanels.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void OnPanelToggle(object sender, RoutedEventArgs e) => SharedUi.TogglePanel(sender, _changed);
 
-    void OnAddPanel(object sender, RoutedEventArgs e)
+    // ---------- the "+" in the top corner ----------
+
+    void OnPageAdd(object sender, RoutedEventArgs e)
     {
-        var name = NewPanelName.Text.Trim();
+        var m = new ContextMenu { PlacementTarget = PageAdd, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        if (_page == 0) m.Items.Add(FormItem("Własny motyw", "\uE790", ThemeForm));
+        else if (_page == 2) m.Items.Add(FormItem("Własny panel", "\uE8A9", PanelForm));
+        else
+        {
+            m.Items.Add(new MenuItem { Header = "Własny konektor", Icon = "\uE71B", Command = null });
+            ((MenuItem)m.Items[^1]).Click += (_, _) => { Znatch.Agents.ZntchConfig.AddConnector?.Invoke(); AiMcp.BringIntoView(); };
+            m.Items.Add(new MenuItem { Header = "Serwer lokalny (zaawansowane)", Icon = "\uE756" });
+            ((MenuItem)m.Items[^1]).Click += (_, _) => { Znatch.Agents.ZntchConfig.AddLocalServer?.Invoke(); AiMcp.BringIntoView(); };
+            m.Items.Add(new MenuItem { Header = "Własny agent", Icon = "\uE99A" });
+            ((MenuItem)m.Items[^1]).Click += (_, _) => { Znatch.Agents.ZntchConfig.AddAgent?.Invoke(); AiAgents.BringIntoView(); };
+        }
+        m.IsOpen = true;
+    }
+
+    // a menu item that opens a small form right in the menu
+    static MenuItem FormItem(string title, string glyph, Func<ContextMenu, FrameworkElement> form)
+    {
+        var mi = new MenuItem { Header = title, Icon = glyph, StaysOpenOnClick = true };
+        mi.Click += (_, _) =>
+        {
+            if (mi.Parent is not ContextMenu menu) return;
+            menu.Items.Clear();
+            menu.Items.Add(new MenuItem { Header = form(menu), StaysOpenOnClick = true, Focusable = false });
+        };
+        return mi;
+    }
+
+    static TextBox Field(StackPanel into, string label, string hint)
+    {
+        into.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 3) });
+        var box = new TextBox { Width = 260, ToolTip = hint };
+        System.Windows.Automation.AutomationProperties.SetName(box, label);
+        into.Children.Add(box);
+        return box;
+    }
+
+    FrameworkElement PanelForm(ContextMenu menu)
+    {
+        var stack = new StackPanel { Margin = new Thickness(4) };
+        var name = Field(stack, "Nazwa", "np. Notion");
+        var url = Field(stack, "Adres", "np. notion.so");
+        var error = new TextBlock { FontSize = 11.5, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
+        var add = new Button { Content = "Dodaj panel", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        add.Click += (_, _) => { if (AddPanel(name.Text, url.Text) is { } err) error.Text = err; else menu.IsOpen = false; };
+        stack.Children.Add(error);
+        stack.Children.Add(add);
+        menu.Opened += (_, _) => name.Focus();
+        Dispatcher.InvokeAsync(() => name.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+        return stack;
+    }
+
+    FrameworkElement ThemeForm(ContextMenu menu)
+    {
+        var stack = new StackPanel { Margin = new Thickness(4) };
+        var name = Field(stack, "Nazwa", "np. Mój fiolet");
+        var bg = Field(stack, "Tło (kolor #rrggbb)", "np. #0E0B16");
+        var accent = Field(stack, "Akcent (kolor #rrggbb)", "np. #B67CFF");
+        bg.Text = "#0E0B16";
+        accent.Text = "#B67CFF";
+        // a few accents to start from
+        var swatches = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), MaxWidth = 260 };
+        foreach (var hex in new[] { "#B67CFF", "#7AA2FF", "#3EE6B8", "#FFB86B", "#FF6EC7", "#FF3B5C", "#F5C542", "#E5E7EB" })
+        {
+            var b = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 6, 6), Cursor = System.Windows.Input.Cursors.Hand,
+                                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)), ToolTip = hex };
+            b.MouseLeftButtonUp += (_, _) => accent.Text = hex;
+            swatches.Children.Add(b);
+        }
+        stack.Children.Add(swatches);
+        var preview = new Border { Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(1) };
+        var pill = new Border { Width = 70, Height = 10, CornerRadius = new CornerRadius(5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(12, 0, 0, 0) };
+        preview.Child = pill;
+        void Paint()
+        {
+            if (App.ParseColor(bg.Text) is { } b) preview.Background = new SolidColorBrush(b);
+            if (App.ParseColor(accent.Text) is { } a) { pill.Background = new SolidColorBrush(a); preview.BorderBrush = new SolidColorBrush(a); }
+        }
+        bg.TextChanged += (_, _) => Paint();
+        accent.TextChanged += (_, _) => Paint();
+        Paint();
+        stack.Children.Add(preview);
+        var error = new TextBlock { FontSize = 11.5, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
+        var save = new Button { Content = "Zapisz i użyj", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        save.Click += (_, _) =>
+        {
+            if (name.Text.Trim().Length == 0 || App.ParseColor(bg.Text) == null || App.ParseColor(accent.Text) == null) { error.Text = "Podaj nazwę i dwa kolory, np. #0E0B16 i #B67CFF."; return; }
+            var t = new CustomTheme(Guid.NewGuid().ToString("N")[..6], name.Text.Trim(), bg.Text.Trim(), accent.Text.Trim());
+            Settings.Current.CustomThemes.Add(t);
+            Settings.Current.Theme = "own-" + t.Id;
+            Settings.Current.Save();
+            App.AddCustomThemes();
+            ReloadThemes();
+            _changed();
+            menu.IsOpen = false;
+        };
+        stack.Children.Add(error);
+        stack.Children.Add(save);
+        // your themes can go again
+        foreach (var own in Settings.Current.CustomThemes.ToList())
+        {
+            var del = new Button { Content = $"Usuń „{own.Name}”", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            del.Click += (_, _) =>
+            {
+                Settings.Current.CustomThemes.Remove(own);
+                if (Settings.Current.Theme == "own-" + own.Id) Settings.Current.Theme = "system";
+                Settings.Current.Save();
+                App.AddCustomThemes();
+                ReloadThemes();
+                _changed();
+                menu.IsOpen = false;
+            };
+            stack.Children.Add(del);
+        }
+        return stack;
+    }
+
+    void ReloadThemes()
+    {
+        var themes = new ListCollectionView(App.Themes.ToList());
+        themes.GroupDescriptions.Add(new PropertyGroupDescription("Value.Group"));
+        Theme.ItemsSource = themes;
+        Theme.SelectedItem = App.Themes.FirstOrDefault(p => p.Key == Settings.Current.Theme, App.Themes.First());
+    }
+
+    // a custom panel: returns what's wrong, or null when it was added
+    string? AddPanel(string nameText, string urlText)
+    {
+        var name = nameText.Trim();
         // only real web addresses become panels (Postel, within reason: "notion.so" is fine)
-        var url = Omnibox.Resolve(NewPanelUrl.Text, "x:");
+        var url = Omnibox.Resolve(urlText, "x:");
         // a real web address with a host (a bare "https://" or one with spaces would crash Navigate later)
         if (name.Length == 0 || url == null || !Uri.TryCreate(url, UriKind.Absolute, out var u)
             || u.Scheme is not ("http" or "https") || u.Host.Length == 0)
-        {
-            PanelError.Text = "Podaj nazwę i adres strony, np. Notion i notion.so";
-            return;
-        }
+            return "Podaj nazwę i adres strony, np. Notion i notion.so";
         // panels are kept by name: two with one name would share one page
         if (Settings.BuiltinPanels.Concat(Settings.Current.CustomPanels).Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-        {
-            PanelError.Text = "Panel o tej nazwie już istnieje";
-            return;
-        }
+            return "Panel o tej nazwie już istnieje";
         url = u.AbsoluteUri;
         Settings.Current.CustomPanels.Add(new PanelDef(name, url, name[..Math.Min(2, name.Length)], "Własne"));
         Settings.Current.Save();
-        NewPanelName.Text = NewPanelUrl.Text = PanelError.Text = "";
         RefreshPanels();
         _changed();
+        return null;
     }
 
     void OnRemovePanel(object sender, RoutedEventArgs e)

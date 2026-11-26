@@ -1224,31 +1224,31 @@ public partial class MainWindow : Window
         if (el.DataContext is not Tab t || el.ContextMenu is not { } m) return;
         m.Items.Clear();
         // Hick's law: four everyday actions up front, the per-site switches one level down
-        Item(m, t.Pinned ? "Odepnij" : "Przypnij", () => TogglePin(t));
-        if (!t.IsStart) Item(m, "Duplikuj", () => Open(t.Url, t.Private, t.Tor), Commands.KeyOf("duplicate"));
+        Item(m, t.Pinned ? "Odepnij" : "Przypnij", () => TogglePin(t), icon: t.Pinned ? "" : "");
+        if (!t.IsStart) Item(m, "Duplikuj", () => Open(t.Url, t.Private, t.Tor), Commands.KeyOf("duplicate"), icon: "");
         // bookmarks: never for private or Tor tabs (they leave no trace)
         if (!t.IsStart && !t.Private)
         {
             if (Znatch.Bookmarks.Contains(t.Url, _space))
-                Item(m, "Usuń z zakładek", () => { Znatch.Bookmarks.Remove(t.Url, _space); ShowToast("\uE735", "Usunięto z zakładek"); });
+                Item(m, "Usuń z zakładek", () => { Znatch.Bookmarks.Remove(t.Url, _space); ShowToast("\uE735", "Usunięto z zakładek"); }, icon: "");
             else
-                Item(m, "Dodaj do zakładek", () => BookmarkTab(t), Commands.KeyOf("bookmark"));
+                Item(m, "Dodaj do zakładek", () => BookmarkTab(t), Commands.KeyOf("bookmark"), icon: "");
         }
         AddGroupItems(m, t);
         if (S.Spaces.Count > 1 && !t.Private)
         {
-            var move = new MenuItem { Header = "Przenieś do przestrzeni" };
+            var move = new MenuItem { Header = "Przenieś do przestrzeni", Icon = "" };
             foreach (var sp in S.Spaces.Where(x => x.Id != t.Space)) Item(move, sp.Name, () => MoveToSpace(t, sp));
             m.Items.Add(move);
             if (t.Host.Length > 0 && SpaceById(t.Space) is { } here)
                 Item(m, $"Zawsze otwieraj {SiteOf(t)} w „{here.Name}”", () => ToggleRule(t),
-                     check: S.SpaceRules.TryGetValue(SiteOf(t), out var rid) && rid == t.Space);
+                     check: S.SpaceRules.TryGetValue(SiteOf(t), out var rid) && rid == t.Space, icon: "");
         }
         if (_active is { IsStart: false } && !t.IsShown && !t.IsStart)
-            Item(m, "Otwórz obok (podziel widok, do 4 stron)", () => AddPane(t));
+            Item(m, "Otwórz obok (podziel widok, do 4 stron)", () => AddPane(t), icon: "");
         if (t.Host.Length > 0 && !t.Private) // a private tab leaves no trace, not even in settings
         {
-            var site = new MenuItem { Header = $"Ta strona ({t.Host})" };
+            var site = new MenuItem { Header = $"Ta strona ({t.Host})", Icon = "" };
             Item(site, "Blokuj reklamy", () =>
             {
                 Flip(S.AdBlockOff, t.Host);
@@ -1262,7 +1262,7 @@ public partial class MainWindow : Window
             m.Items.Add(site);
         }
         m.Items.Add(new Separator());
-        Item(m, "Zamknij", () => Close(t), Commands.KeyOf("close"));
+        Item(m, "Zamknij", () => Close(t), Commands.KeyOf("close"), icon: "");
     }
 
     void TogglePin(Tab t)
@@ -1272,9 +1272,9 @@ public partial class MainWindow : Window
         ShowToast("", t.Pinned ? "Przypięto kartę" : "Odpięto kartę");
     }
 
-    static void Item(ItemsControl m, string header, Action a, string? gesture = null, bool? check = null)
+    static void Item(ItemsControl m, string header, Action a, string? gesture = null, bool? check = null, string? icon = null)
     {
-        var mi = new MenuItem { Header = header, InputGestureText = gesture ?? "" };
+        var mi = new MenuItem { Header = header, InputGestureText = gesture ?? "", Icon = icon };
         if (check is bool c) { mi.IsCheckable = true; mi.IsChecked = c; }
         mi.Click += (_, _) => a();
         m.Items.Add(mi);

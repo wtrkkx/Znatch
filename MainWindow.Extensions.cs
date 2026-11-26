@@ -178,8 +178,19 @@ public partial class MainWindow
             var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
             var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             if (info?.Icon is { } path && File.Exists(path)) icon.Source = LoadIcon(path);
-            DockPanel.SetDock(icon, Dock.Left);
-            row.Children.Add(icon);
+            // built-in ones (Edge's PDF viewer, clipboard…) bring no icon file: a glyph tile instead
+            FrameworkElement mark = icon;
+            if (icon.Source == null)
+            {
+                var glyph = ext.Name.Contains("PDF", StringComparison.OrdinalIgnoreCase) ? ""
+                          : ext.Name.Contains("Clipboard", StringComparison.OrdinalIgnoreCase) ? "" : "";
+                var tile = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
+                                        Child = new TextBlock { Text = glyph, FontFamily = (FontFamily)FindResource("Icons"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                tile.SetResourceReference(Border.BackgroundProperty, "ZField");
+                mark = tile;
+            }
+            DockPanel.SetDock(mark, Dock.Left);
+            row.Children.Add(mark);
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var on = new CheckBox { IsChecked = ext.IsEnabled, Style = (Style)FindResource("Switch"), Margin = new Thickness(0), ToolTip = "Włączone" };

@@ -80,7 +80,7 @@ public partial class MainWindow
     void AddGroupItems(ContextMenu m, Tab t)
     {
         if (t.IsStart) return;
-        var add = new MenuItem { Header = "Dodaj do grupy" };
+        var add = new MenuItem { Header = "Dodaj do grupy", Icon = "" };
         Item(add, "Nowa grupa", () => NewGroup(t));
         foreach (var g in GroupsHere().Where(g => g != t.Group)) Item(add, g.Name, () => AddToGroup(t, g));
         m.Items.Add(add);
