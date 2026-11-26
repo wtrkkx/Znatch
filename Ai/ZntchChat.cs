@@ -120,6 +120,29 @@ public sealed class ZntchChat : Border, IAskSurface
         _modeBtn = ModeButton();
         DockPanel.SetDock(_modeBtn, Dock.Left);
         foot.Children.Add(_modeBtn);
+        // the model, switchable right here (the same list as in Settings → ZntchAI)
+        var modelBtn = ChatRender.Pill(Models.Of(Settings.Current.AgentModel).Label.Split(" (")[0] + " ▾", "Zmień model ZntchAI", () => { });
+        modelBtn.Margin = new Thickness(6, 0, 0, 0);
+        modelBtn.Click += (_, _) =>
+        {
+            var m = new ContextMenu { PlacementTarget = modelBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+            foreach (var model in Models.All)
+            {
+                var mi = new MenuItem { Header = model.ToString(), IsCheckable = true, IsChecked = model.Id == Settings.Current.AgentModel };
+                mi.Click += (_, _) =>
+                {
+                    Settings.Current.AgentModel = model.Id;
+                    Settings.Current.Save();
+                    ZntchBrain.ForgetLoop(); // the next message starts on the new model
+                    modelBtn.Content = model.Label.Split(" (")[0] + " ▾";
+                    _cost.Text = ZntchBrain.CostText;
+                };
+                m.Items.Add(mi);
+            }
+            m.IsOpen = true;
+        };
+        DockPanel.SetDock(modelBtn, Dock.Left);
+        foot.Children.Add(modelBtn);
         _cost.Margin = new Thickness(8, 0, 0, 0);
         _cost.TextTrimming = TextTrimming.CharacterEllipsis;
         foot.Children.Add(_cost);

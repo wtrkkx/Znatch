@@ -109,20 +109,20 @@ public static class ZntchConfig
         return Card(stack);
     }
 
+    // one compact list per tool instead of three buttons
     static FrameworkElement Segment(string tool)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        var options = new[] { (Permissions.Allow, "Pozwól"), (Permissions.AskEach, "Pytaj"), (Permissions.Deny, "Nie") };
-        var group = "perm-" + tool;
-        foreach (var (value, label) in options)
+        var options = new[] { (Permissions.Allow, "✓  Pozwól"), (Permissions.AskEach, "?  Pytaj"), (Permissions.Deny, "✕  Nie") };
+        var box = new ComboBox { Width = 132, VerticalAlignment = VerticalAlignment.Center, ItemsSource = options.Select(o => o.Item2).ToList() };
+        box.SelectedIndex = Math.Max(0, Array.FindIndex(options, o => o.Item1 == Permissions.Of(tool)));
+        System.Windows.Automation.AutomationProperties.SetName(box, $"Uprawnienie: {tool}");
+        box.SelectionChanged += (_, _) =>
         {
-            var r = new RadioButton { Content = label, GroupName = group, IsChecked = Permissions.Of(tool) == value, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            r.SetResourceReference(Control.ForegroundProperty, "ZText");
-            System.Windows.Automation.AutomationProperties.SetName(r, $"{tool}: {label}");
-            r.Checked += (_, _) => { Permissions.Set(tool, value); ZntchBrain.ForgetLoop(); }; // "Nie" takes the tool off the model's list
-            panel.Children.Add(r);
-        }
-        return panel;
+            if (box.SelectedIndex < 0) return;
+            Permissions.Set(tool, options[box.SelectedIndex].Item1);
+            ZntchBrain.ForgetLoop(); // "Nie" takes the tool off the model's list
+        };
+        return box;
     }
 
     // ---------- Konektory: MCP servers, the way Claude shows them ----------

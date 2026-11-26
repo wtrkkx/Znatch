@@ -17,7 +17,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border Background="Transparent" Padding="12,8">
+                        <Border Background="Transparent" Padding="14,10" Margin="0,1">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center" />
                                 <ContentPresenter x:Name="C" VerticalAlignment="Center" Opacity="0.7" />
@@ -43,7 +43,7 @@
         <Border x:Name="Backdrop" Background="#000000" Opacity="0" MouseLeftButtonDown="OnBackdropClick" />
 
         <!-- the popup card, like Search's page preview -->
-        <Border x:Name="CardBox" Width="700" CornerRadius="20" Background="{DynamicResource ZSurface}"
+        <Border x:Name="CardBox" Width="920" CornerRadius="22" Background="{DynamicResource ZSurface}"
                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center"
                 RenderTransformOrigin="0.5,0.5" Opacity="0">
             <Border.RenderTransform>
@@ -61,15 +61,14 @@
                                VerticalAlignment="Center" />
                 </DockPanel>
 
-                <!-- tabs on top, with an indicator that glides to the chosen one; scrolls sideways on narrow windows -->
-                <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
-                    <Grid Margin="20,14,20,4" HorizontalAlignment="Left">
-                        <Border CornerRadius="12" Background="{DynamicResource ZField}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" />
-                        <Border x:Name="TabInd" CornerRadius="9" Margin="3" HorizontalAlignment="Left" Background="{DynamicResource ZActive}"
+                <!-- categories down the left, like system settings; a highlight glides to the chosen one -->
+                <ScrollViewer DockPanel.Dock="Left" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False" Width="196">
+                    <Grid Margin="16,16,8,16" VerticalAlignment="Top">
+                        <Border x:Name="TabInd" CornerRadius="10" VerticalAlignment="Top" Background="{DynamicResource ZActive}"
                                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
                             <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
                         </Border>
-                        <StackPanel x:Name="Tabs" Orientation="Horizontal" Margin="3">
+                        <StackPanel x:Name="Tabs" Orientation="Vertical">
                             <RadioButton x:Name="TabLook" Content="Wygląd" Tag="&#xE771;" Style="{StaticResource TabBtn}" Checked="OnTab" IsChecked="True" />
                             <RadioButton x:Name="TabSearch" Content="Szukanie" Tag="&#xE721;" Style="{StaticResource TabBtn}" Checked="OnTab" />
                             <RadioButton x:Name="TabPanels" Content="Panele" Tag="&#xE8A9;" Style="{StaticResource TabBtn}" Checked="OnTab" />
@@ -80,8 +79,9 @@
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>
+                <Border DockPanel.Dock="Left" Width="1" Margin="0,16" Background="{DynamicResource ZStroke}" />
 
-                <Grid x:Name="Pages" Margin="0,0,0,10">
+                <Grid x:Name="Pages" Margin="0,8,0,10" ClipToBounds="True">
                     <!-- Wygląd -->
                     <ScrollViewer x:Name="PageLook" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="24,0,24,14">
@@ -321,8 +321,9 @@
                                     </DockPanel>
                                     <TextBlock x:Name="KeyState" Style="{StaticResource Muted}" Margin="110,4,0,0" TextWrapping="Wrap" />
                                     <DockPanel Margin="0,8,0,0">
-                                        <TextBlock Text="Limit dzienny $" Width="110" VerticalAlignment="Center" />
+                                        <TextBlock Text="Kredyty API $" Width="110" VerticalAlignment="Center" ToolTip="Ile masz na koncie Claude Console. ZntchAI liczy, ile wydał, i staje, gdy wyda tyle. Po doładowaniu wpisz nową kwotę." />
                                         <TextBox x:Name="LimitBox" LostFocus="OnAiChanged" Width="80" HorizontalAlignment="Left" />
+                                        <TextBlock x:Name="SpentText" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" />
                                     </DockPanel>
                                     <Border Height="1" Background="{DynamicResource ZStroke}" Margin="0,12,0,10" />
                                     <CheckBox x:Name="CdpBox" Style="{StaticResource Switch}" Click="OnAiChanged" Content="Sterowanie z zewnątrz (Playwright, MCP, Claude Code)"

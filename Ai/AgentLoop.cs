@@ -38,7 +38,7 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
         {
             run.Token.ThrowIfCancellationRequested();
             if (step >= run.MaxSteps) return $"(zatrzymano: limit {run.MaxSteps} kroków)";
-            if (!run.CanSpend()) return "(zatrzymano: dzienny limit kosztów w Ustawieniach)";
+            if (!run.CanSpend()) return "(zatrzymano: wykorzystane kredyty API wpisane w Ustawieniach; po doładowaniu wpisz nową kwotę)";
 
             var resp = await _client.Beta.Messages.Create(new MessageCreateParams
             {

@@ -466,6 +466,13 @@ public partial class MainWindow
             var autoAsked = 0;
             var auto = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { AutoSites = true, Run = RunAgentTool, Ask = _ => { autoAsked++; return Task.FromResult(false); } };
             Check("Auto mode: a new site opens without asking", await AllowHost(auto, "example.net") && autoAsked == 0 && Allowed(auto, "example.net"));
+            Znatch.Agents.Usage.Reset();
+            Znatch.Agents.Usage.Add(100_000, 0, "claude-haiku-5-5");
+            Znatch.Agents.Usage.Add(100_000, 0, "claude-haiku-5-5");
+            var limitBefore = S.AgentDailyLimitUsd; S.AgentDailyLimitUsd = 0.015;
+            Check($"spending against your API credits adds up and is saved ({Znatch.Agents.Usage.Spent():0.000} $)",
+                  Math.Abs(Znatch.Agents.Usage.Spent() - 0.02) < 0.0001 && System.IO.File.Exists(System.IO.Path.Combine(Store.Dir, "kredyty.json")) && !auto.CanSpend());
+            Znatch.Agents.Usage.Reset(); S.AgentDailyLimitUsd = limitBefore;
             Check("ZntchAI's own chime is built in (no Windows sound)", Application.GetResourceStream(new Uri("pack://application:,,,/Assets/sounds/zntch-ask.wav"))?.Stream.Length > 10_000);
             var opened = await RunAgentTool("open_tab", J("{\"url\":\"https://news.ycombinator.com/\"}"), run);
             Check("opening a new site asks first", opened.Error && asked.Count == 2);

@@ -70,7 +70,7 @@ public static class ZntchBrain
         if (!line.IsStep) _chat.Lines.Add(line);
     }
 
-    public static string CostText => $"Dziś {Usage.Today():0.000} $ z {Settings.Current.AgentDailyLimitUsd:0.00} $ · {Models.Of(Settings.Current.AgentModel).Label}" +
+    public static string CostText => $"Wydano {Usage.Spent():0.00} $ z {Settings.Current.AgentDailyLimitUsd:0.00} $" + // the model has its own button beside it
                                      (Settings.Current.AgentPlanner.Length > 0 ? " · plan: Opus" : "");
 
     // sends a request; agent: a sub-agent's name (scheduled jobs); context: what it's about (a tab, a selection), for the model only

@@ -28,8 +28,9 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         CoverOwner();
         // the card always fits the window it covers, close button included
-        CardBox.Width = Math.Min(700, Width - 24);
-        CardBox.MaxHeight = Math.Max(200, Height - (Height > 520 ? 80 : 24));
+        // one size for every category: switching never makes the card jump
+        CardBox.Width = Math.Min(920, Width - 24);
+        CardBox.Height = Math.Max(200, Math.Min(720, Height - (Height > 520 ? 80 : 24)));
 
         var s = Settings.Current;
         Layout.SelectedIndex = s.LayoutIndex;
@@ -198,11 +199,17 @@ public partial class SettingsWindow : Window
             if (k != i) pages[k].Visibility = Visibility.Collapsed;
         var page = pages[i];
         page.Visibility = Visibility.Visible;
-        // pose to pose: the new page slides in from the side you moved towards
+        // pose to pose: the new page rises in from the direction you moved, softly blurred into focus
         var tr = new TranslateTransform();
         page.RenderTransform = tr;
-        tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(i > _page ? 18 : -18, 0, Ms(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(200)));
+        var glide = new CubicEase { EasingMode = EasingMode.EaseOut };
+        tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(i > _page ? 14 : -14, 0, Ms(320)) { EasingFunction = glide });
+        page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(240)));
+        var blur = new System.Windows.Media.Effects.BlurEffect { Radius = 6 };
+        page.Effect = blur;
+        var unblur = new DoubleAnimation(6, 0, Ms(260)) { EasingFunction = glide };
+        unblur.Completed += (_, _) => page.Effect = null; // a blur left on would cost every frame
+        blur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, unblur);
         _page = i;
         MoveIndicator(animate: IsLoaded);
     }
@@ -214,13 +221,13 @@ public partial class SettingsWindow : Window
         var tabs = new[] { TabLook, TabSearch, TabPanels, TabCustom, TabPrivacy, TabAi, TabKeys };
         var tab = tabs[_page];
         Tabs.UpdateLayout(); // the chosen tab just turned SemiBold and got wider
-        if (tab.ActualWidth < 1) { Dispatcher.InvokeAsync(() => MoveIndicator(false), System.Windows.Threading.DispatcherPriority.Loaded); return; }
-        double x = tab.TranslatePoint(new Point(), Tabs).X;
+        if (tab.ActualHeight < 1) { Dispatcher.InvokeAsync(() => MoveIndicator(false), System.Windows.Threading.DispatcherPriority.Loaded); return; }
+        double y = tab.TranslatePoint(new Point(), Tabs).Y;
         var tr = (TranslateTransform)TabInd.RenderTransform;
-        var ease = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut };
-        if (!animate) { TabInd.Width = tab.ActualWidth; tr.X = x; return; }
-        TabInd.BeginAnimation(WidthProperty, new DoubleAnimation(tab.ActualWidth, Ms(300)) { EasingFunction = ease });
-        tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, Ms(300)) { EasingFunction = ease });
+        var ease = new BackEase { Amplitude = 0.25, EasingMode = EasingMode.EaseOut };
+        if (!animate) { TabInd.Height = tab.ActualHeight; tr.Y = y; return; }
+        TabInd.BeginAnimation(HeightProperty, new DoubleAnimation(tab.ActualHeight, Ms(320)) { EasingFunction = ease });
+        tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, Ms(320)) { EasingFunction = ease });
     }
 
     // ---------- values ----------
@@ -259,6 +266,8 @@ public partial class SettingsWindow : Window
         AiBox.IsChecked = s.AiEnabled;
         AgentNameBox.Text = s.AgentName;
         LimitBox.Text = s.AgentDailyLimitUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        double spent = Znatch.Agents.Usage.Spent();
+        SpentText.Text = $"wydano {spent:0.000} $, zostało {Math.Max(0, s.AgentDailyLimitUsd - spent):0.00} $";
         KeyState.Text = Secrets.Has(Secrets.ApiKey) ? "Klucz jest w Menedżerze poświadczeń Windows (zaszyfrowany, nigdy w pliku)." : "Brak klucza. Weź go z platform.claude.com → API Keys.";
         CdpBox.IsChecked = s.CdpEnabled;
         CdpInfo.Text = s.CdpEnabled && MainWindow.CdpPort > 0
@@ -273,8 +282,12 @@ public partial class SettingsWindow : Window
         bool cdpBefore = s.CdpEnabled;
         s.AiEnabled = AiBox.IsChecked == true;
         s.AgentName = AgentNameBox.Text.Trim() is { Length: > 0 } n ? n : "ZntchAI";
-        if (double.TryParse(LimitBox.Text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lim))
-            s.AgentDailyLimitUsd = Math.Clamp(lim, 0, 1000);
+        if (double.TryParse(LimitBox.Text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lim)
+            && Math.Clamp(lim, 0, 100_000) is var credits && Math.Abs(credits - s.AgentDailyLimitUsd) > 0.0001)
+        {
+            s.AgentDailyLimitUsd = credits;
+            Znatch.Agents.Usage.Reset(); // new credits entered (e.g. topped up): count from zero again
+        }
         s.CdpEnabled = CdpBox.IsChecked == true;
         s.Save();
         LoadAi();

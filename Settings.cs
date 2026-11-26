@@ -116,7 +116,7 @@ public sealed class Settings
     public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing: allow; MCP tools: ask)
     public List<McpServer> McpServers { get; set; } = [];
     public double StripWidth { get; set; } // tab sidebar width dragged by hand; 0 = automatic
-    public double AgentDailyLimitUsd { get; set; } = 1.0;
+    public double AgentDailyLimitUsd { get; set; } = 1.0; // your API credits in $: ZntchAI stops when it has spent them (the name is from when it was per day)
     public bool AgentSeen { get; set; }
     // Chrome DevTools Protocol on 127.0.0.1 (random port) for Playwright / MCP; off by default
     public bool CdpEnabled { get; set; }

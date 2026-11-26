@@ -57,28 +57,35 @@ public sealed class AgentRun(CancellationTokenSource stop)
         return s.Length > 90 ? s[..90] + "…" : s;
     }
 
-    public bool CanSpend() => Usage.Today() < Settings.Current.AgentDailyLimitUsd;
+    public bool CanSpend() => Usage.Spent() < Settings.Current.AgentDailyLimitUsd;
     public void Spend(long input, long output, string model) => Usage.Add(input, output, model);
 }
 
 // Today's cost of the assistant, against the daily limit in Settings (usage.json, reset each day).
 public static class Usage
 {
-    sealed record Day(string Date, double Usd);
+    // what ZntchAI spent since you last entered your API credits in Settings; kept across days and restarts
+    sealed record Budget(double Spent);
+    sealed record Day(string Date, double Usd); // the old per-day count (usage.json)
 
     // $ per million tokens (input, output); Haiku 5.5 costs more for prompts over 100K tokens
     static (double In, double Out) Price(string model, long input) =>
         model == "claude-haiku-5-5" && input > 100_000 ? (0.50, 2.50) : Models.Of(model) is var m ? (m.In, m.Out) : default;
 
-    static Day Load() => Store.Load("usage.json", new Day("", 0)) is { } d && d.Date == DateTime.Now.ToString("yyyy-MM-dd") ? d : new Day(DateTime.Now.ToString("yyyy-MM-dd"), 0);
+    // the first time: today's spending from the old per-day count carries over
+    static Budget Load() => Store.Load<Budget?>("kredyty.json", null)
+        ?? new Budget(Store.Load("usage.json", new Day("", 0)) is { } d && d.Date == DateTime.Now.ToString("yyyy-MM-dd") ? d.Usd : 0);
 
-    public static double Today() => Load().Usd;
+    public static double Spent() => Load().Spent;
+
+    // you entered new credits (e.g. after topping up): counting starts again from zero
+    public static void Reset() => Store.Save("kredyty.json", new Budget(0));
 
     public static void Add(long input, long output, string model)
     {
         var (pi, po) = Price(model, input);
-        var d = Load();
-        Store.Save("usage.json", d with { Usd = d.Usd + (input * pi + output * po) / 1_000_000 });
+        var b = Load();
+        Store.Save("kredyty.json", b with { Spent = b.Spent + (input * pi + output * po) / 1_000_000 });
     }
 }
 
