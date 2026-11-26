@@ -1055,7 +1055,8 @@ public partial class MainWindow : Window
         if (hwnd == IntPtr.Zero) return;
         int px = 0;
         uint dpi = GetDpiForWindow(hwnd);
-        if (WindowState == WindowState.Maximized)
+        // fullscreen has no frame hanging past the screen: trimming there left strips of whatever is behind the window
+        if (WindowState == WindowState.Maximized && !_full)
             px = GetSystemMetricsForDpi(32 /*SM_CXSIZEFRAME*/, dpi) + GetSystemMetricsForDpi(92 /*SM_CXPADDEDBORDER*/, dpi);
         Frame.Margin = new Thickness(px / (dpi / 96.0));
         if (px == 0) { SetWindowRgn(hwnd, IntPtr.Zero, true); return; }

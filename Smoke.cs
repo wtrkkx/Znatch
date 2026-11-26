@@ -972,6 +972,7 @@ public partial class MainWindow
 
             // F11 is the user's: a page leaving fullscreen must not end it
             _userFull = true; SetFullscreen(true); await Task.Delay(300);
+            Check($"fullscreen reaches every screen edge (inset {Frame.Margin.Left})", Frame.Margin.Left == 0 && Frame.Margin.Top == 0);
             SetFullscreen(false || _userFull);
             Check("F11 fullscreen survives a page leaving fullscreen", _full);
             _userFull = false; SetFullscreen(false); await Task.Delay(400);
