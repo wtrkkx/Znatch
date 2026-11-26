@@ -358,7 +358,7 @@ public partial class MainWindow
     // Alt+1…8 and Alt+9 = last tab; badges are only reassigned where they change
     void Renumber()
     {
-        var o = Ordered();
+        var o = Numbered();
         bool show = _numbers && Strip.IsVisible;
         foreach (var t in _tabs)
         {

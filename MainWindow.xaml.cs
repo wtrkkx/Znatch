@@ -589,9 +589,12 @@ public partial class MainWindow : Window
         Activate(o[(i + step + o.Count) % o.Count]);
     }
 
+    // Alt+1…9 count only the ordinary tabs: pinned ones are always in view, they don't take up numbers
+    List<Tab> Numbered() => [.. Ordered().Where(t => !t.Pinned)];
+
     void Nth(int i)
     {
-        var o = Ordered();
+        var o = Numbered();
         if (o.Count > 0) Activate(i == 8 ? o[^1] : o[Math.Min(i, o.Count - 1)]); // Alt+9 = last tab
     }
 

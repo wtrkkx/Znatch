@@ -298,8 +298,14 @@ public partial class MainWindow
 
             // Ctrl held: tab numbers
             ShowNumbers(true);
-            var ord = Ordered();
+            var ord = Numbered();
             Check("Alt held: tabs show the number Alt+N jumps to", ord[0].Badge == "1" && (ord.Count < 2 || ord[1].Badge == "2"));
+            var numTab = Open("https://example.com/?numbers"); // two ordinary tabs, so one stays after pinning the other
+            var pin = Numbered()[0];
+            pin.Pinned = true; Renumber();
+            Nth(0);
+            Check("pinned tabs take no number: Alt+1 is the first ordinary tab", pin.Badge == null && Numbered()[0].Badge == "1" && _active == Numbered()[0]);
+            pin.Pinned = false; Close(numTab); Activate(ord[0]); await Task.Delay(400); Renumber();
             _keyPoll.Stop(); _numbers = false; ShowNumbers(true); await Task.Delay(300); // the poll would clear them: no real key is held
             Shot("ui-numbers.png");
             _keyPoll.Start();
