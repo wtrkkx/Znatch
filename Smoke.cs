@@ -936,6 +936,15 @@ public partial class MainWindow
             t.Pinned = true;
             await Task.Delay(300);
             Check("pinned tab moves to pinned row", PinnedList.Items.Count == 1 && TabsList.Items.Count == 1);
+            var pinAt = t.Url;
+            Go(t, "https://www.wikipedia.org/");
+            var beside = _tabs.FirstOrDefault(x => x.Url.Contains("wikipedia"));
+            Check("a pinned tab keeps its address: another site opens as a new tab",
+                  t.Url == pinAt && t.PinUrl == pinAt && beside != null && beside != t && !beside.Pinned
+                  && Tab.SameSite("https://youtube.com/", "https://www.youtube.com/watch?v=1") && Tab.SameSite("https://m.youtube.com/", "https://youtube.com/")
+                  && !Tab.SameSite("https://youtube.com/", "https://notyoutube.com/"));
+            if (beside != null) { Close(beside); await Until(() => !_tabs.Contains(beside), 2000); }
+            Activate(t);
 
             BeginInput(Mode.FindTab);
             Address.Text = "example.org";
@@ -962,9 +971,13 @@ public partial class MainWindow
             await Task.Delay(500);
             Check("idle background tab unloaded", t.Asleep);
 
+            var wandered = t.Url;
+            t.Url = t.PinUrl + "?wandered"; // browsed on within its site
             SaveSession();
+            t.Url = wandered;
             var s = Store.Load<Session?>("session.json", null);
             Check("session saved without private tab", s?.Tabs.Count == 2 && s.Tabs.Any(x => x.Pinned));
+            Check("a pinned tab is saved at its pinned address", s?.Tabs.FirstOrDefault(x => x.Pinned)?.Url == t.PinUrl);
 
             S.Theme = "lod"; OnSettingsChanged(); await Task.Delay(1200);
             Check("light theme (Lód)", !App.Dark);

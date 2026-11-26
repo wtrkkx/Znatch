@@ -119,8 +119,11 @@ public partial class MainWindow : Window
             foreach (var x in s.Tabs)
                 _tabs.Add(new Tab { Group = _groups.FirstOrDefault(g => g.Id == x.Group), Url = x.Url, Title = x.Title, Pinned = x.Pinned, Space = SpaceById(x.Space)?.Id ?? S.Spaces[0].Id,
                                     ScrollY = x.ScrollY, RestoreScroll = x.ScrollY > 0, Rewake = true });
-            var lead = s.Active >= 0 && s.Active < _tabs.Count ? _tabs[s.Active] : null;
-            if (lead != null) _space = lead.Space; // the space you left it in
+            var left = s.Active >= 0 && s.Active < _tabs.Count ? _tabs[s.Active] : null;
+            if (left != null) _space = left.Space; // the space you left it in
+            // Znatch opens on your first pinned tab there; without pins, on the tab you left
+            var lead = _tabs.FirstOrDefault(x => x.Pinned && x.Space == _space) ?? left;
+            if (lead != left) s = s with { Panes = null, Split = -1 }; // the split you left belonged to the other tab
             Tab.CurrentSpace = _space;
             RefreshTabViews();
             if (lead == null) { if (Ordered() is { Count: > 0 } o) Activate(o[0]); else OpenStart(); }
@@ -172,7 +175,9 @@ public partial class MainWindow : Window
         int Ix(Tab? t) => t == null ? -1 : keep.IndexOf(t);
         var session = new Session(
             // the first page on screen that is kept (a new or private tab in front isn't), or none
-            [.. keep.Select(t => new SavedTab(t.Url, t.Title, t.Pinned, t.Space, Math.Round(t.ScrollY), t.Group?.Id))], _panes.Select(Ix).FirstOrDefault(i => i >= 0, -1),
+            // a pinned tab is saved at its pinned address: it opens there next time, wherever it wandered
+            [.. keep.Select(t => t.Pinned && t.PinUrl is { Length: > 0 } pin && pin != t.Url ? new SavedTab(pin, t.Title, true, t.Space, 0, t.Group?.Id)
+                                 : new SavedTab(t.Url, t.Title, t.Pinned, t.Space, Math.Round(t.ScrollY), t.Group?.Id))], _panes.Select(Ix).FirstOrDefault(i => i >= 0, -1),
             Panes: IsSplit ? [.. _panes.Select(Ix).Where(i => i >= 0)] : null,
             Groups: [.. _groups.Where(g => keep.Any(t => t.Group == g))]);
         // the sleeper saves every 10 s: only write when something changed
@@ -343,6 +348,15 @@ public partial class MainWindow : Window
             }
             // a tab the agent works in goes only where the run has a yes for (redirects and scripts included)
             if (!AgentMayGo(t, e.Uri)) { e.Cancel = true; return; }
+            // a pinned tab keeps its site: a link to another one opens beside it (redirects, e.g. a sign-in, pass)
+            if (!e.IsRedirected && !t.Rewake && e.NavigationKind == CoreWebView2NavigationKind.NewDocument && t.LeavesPin(e.Uri)
+                && e.Uri.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                e.Cancel = true;
+                var away = e.Uri;
+                Dispatcher.InvokeAsync(() => Open(away, t.Private, t.Tor));
+                return;
+            }
             // "always open this site in that space": the page goes there (an empty tab goes with it)
             if (!e.IsRedirected && !t.Private && !t.Rewake && e.NavigationKind == CoreWebView2NavigationKind.NewDocument
                 && RuleSpace(S.SpaceRules, e.Uri) is { } rs && rs != t.Space && SpaceById(rs) != null)
@@ -476,7 +490,9 @@ public partial class MainWindow : Window
 
     void Go(Tab t, string url)
     {
+        if (t.LeavesPin(url)) { Open(url, t.Private, t.Tor); return; }
         t.Url = url;
+        if (t.Pinned && t.PinUrl is not { Length: > 0 }) t.PinUrl = url; // pinned while empty: its first address is the one
         if (t.View == null && t.IsShown) { _ = Refresh(); return; } // a start tab gets its WebView now; Wake navigates
         if (t.View?.CoreWebView2 is not { } c || url.Length == 0) return; // Wake() navigates when ready
         try { c.Navigate(url); }
@@ -1225,7 +1241,8 @@ public partial class MainWindow : Window
         m.Items.Clear();
         // Hick's law: four everyday actions up front, the per-site switches one level down
         Item(m, t.Pinned ? "Odepnij" : "Przypnij", () => TogglePin(t), icon: t.Pinned ? "" : "");
-        if (!t.IsStart) Item(m, "Duplikuj", () => Open(t.Url, t.Private, t.Tor), Commands.KeyOf("duplicate"), icon: "");
+        if (t.Pinned && t.PinUrl is { Length: > 0 } pinned && pinned != t.Url) Item(m, "Wróć do przypiętej strony", () => Go(t, pinned), icon: "");
+        if (!t.IsStart) Item(m, "Duplikuj",() => Open(t.Url, t.Private, t.Tor), Commands.KeyOf("duplicate"), icon: "");
         // bookmarks: never for private or Tor tabs (they leave no trace)
         if (!t.IsStart && !t.Private)
         {

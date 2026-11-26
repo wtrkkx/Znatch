@@ -19,7 +19,24 @@ public sealed class Tab : INotifyPropertyChanged
         set { if (Set(ref _url, value)) { On(nameof(Host)); On(nameof(Letter)); On(nameof(IsStart)); } }
     }
     public string Title { get => _title; set => Set(ref _title, value); }
-    public bool Pinned { get => _pinned; set => Set(ref _pinned, value); }
+    public bool Pinned
+    {
+        get => _pinned;
+        set { if (value && !_pinned) PinUrl = _url; if (Set(ref _pinned, value) && !value) PinUrl = null; }
+    }
+    // the address a pinned tab was pinned at: it comes back there, and other sites open beside it
+    public string? PinUrl { get; set; }
+
+    // one site: "youtube.com", "www.youtube.com" and "m.youtube.com" are the same place
+    public static bool SameSite(string a, string b)
+    {
+        if (!Uri.TryCreate(a, UriKind.Absolute, out var x) || !Uri.TryCreate(b, UriKind.Absolute, out var y)) return false;
+        string h1 = x.Host.StartsWith("www.") ? x.Host[4..] : x.Host, h2 = y.Host.StartsWith("www.") ? y.Host[4..] : y.Host;
+        return h1 == h2 || h1.EndsWith("." + h2) || h2.EndsWith("." + h1);
+    }
+
+    // where this tab may not go itself: a pinned tab stays on its site, anything else opens as a new tab
+    public bool LeavesPin(string url) => _pinned && PinUrl is { Length: > 0 } pin && url.Length > 0 && !SameSite(pin, url);
     public bool Private { get; init; }
     public string Id { get; } = Guid.NewGuid().ToString("N")[..6]; // how the assistant names a tab
     // which space the tab lives in; new tabs go to the one you're in
