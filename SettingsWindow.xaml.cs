@@ -333,18 +333,25 @@ public partial class SettingsWindow : Window
 
     [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);
 
-    internal static bool IsDefault()
+    // Newer Windows 11 keeps the choice in UserChoiceLatest\ProgId and leaves the old UserChoice stale.
+    internal static string? Chosen(string key)
     {
-        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
-        return k?.GetValue("ProgId") as string == "ZnatchURL";
+        using var latest = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key + @"\UserChoiceLatest\ProgId");
+        if (latest?.GetValue("ProgId") is string p && p.Length > 0) return p;
+        using var old = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key + @"\UserChoice");
+        return old?.GetValue("ProgId") as string;
     }
+
+    const string UrlKey = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https", HtmlKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.html";
+    internal static bool IsDefault() => Chosen(UrlKey) == "ZnatchURL";
 
     void ShowDefault()
     {
-        bool on = IsDefault();
-        DefaultState.Text = on ? "Znatch jest domyślną przeglądarką: linki z innych programów otwierają się tutaj."
-                               : "Linki z innych programów (poczta, Discord, dokumenty) otwierają się teraz w innej przeglądarce.";
-        DefaultBtn.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        bool links = IsDefault(), files = Chosen(HtmlKey) == "ZnatchHTML";
+        DefaultState.Text = links && files ? "Znatch jest domyślną przeglądarką: linki i pliki .html z innych programów otwierają się tutaj."
+                          : links ? "Linki otwierają się tutaj, ale pliki .html nadal w innym programie. W Windows kliknij „Ustaw domyślną” na górze strony Znatch."
+                          : "Linki z innych programów (poczta, Discord, dokumenty) otwierają się teraz w innej przeglądarce. W oknie Windows kliknij „Ustaw domyślną” na samej górze.";
+        DefaultBtn.Visibility = links && files ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void OnMakeDefault(object sender, RoutedEventArgs e)

@@ -1056,6 +1056,9 @@ public partial class MainWindow
             Check("the + in the corner shows on ZntchAI, tool names are in Polish", sw.PageAdd.IsVisible && Znatch.Agents.ZntchConfig.ToolName("open_tab") == "Otwieranie stron");
             sw.TabCustom.IsChecked = true; await Task.Delay(500);
             Check("no + where there is nothing to add", !sw.PageAdd.IsVisible);
+            using (var latest = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoiceLatest\ProgId"))
+                Check($"default browser is read from the key new Windows writes ({SettingsWindow.Chosen(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https")})",
+                      latest?.GetValue("ProgId") is not string latestId || SettingsWindow.Chosen(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https") == latestId);
             ShotOf(sw, "ui-settings-custom.png");
             S.CustomThemes.Add(new CustomTheme("t1", "Mój fiolet", "#0E0B16", "#B67CFF"));
             App.AddCustomThemes();
