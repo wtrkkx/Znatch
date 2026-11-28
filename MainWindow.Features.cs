@@ -460,8 +460,13 @@ public partial class MainWindow
             l.Start();
             CdpPort = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
             l.Stop();
-            Directory.CreateDirectory(Store.Dir);
-            File.WriteAllText(CdpFile, System.Text.Json.JsonSerializer.Serialize(new { port = CdpPort, endpoint = $"http://127.0.0.1:{CdpPort}" }));
+            // a tool reading the file at this moment must not close the browser: the port still works, the file comes next start
+            try
+            {
+                Directory.CreateDirectory(Store.Dir);
+                File.WriteAllText(CdpFile, System.Text.Json.JsonSerializer.Serialize(new { port = CdpPort, endpoint = $"http://127.0.0.1:{CdpPort}" }));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return $" --remote-debugging-port={CdpPort} --remote-debugging-address=127.0.0.1";
     }

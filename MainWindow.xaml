@@ -1298,6 +1298,9 @@
             </Grid>
         </DockPanel>
 
+        <!-- a narrow sidebar (icons only) has no room for the address: it moves up here, above the page -->
+        <Border x:Name="TopAddress" VerticalAlignment="Top" Visibility="Collapsed" />
+
         <StackPanel x:Name="Caption" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0">
             <Button Content="&#xE921;" Style="{StaticResource Cap}" Click="OnMinimize" ToolTip="Minimalizuj" AutomationProperties.Name="Minimalizuj" />
             <Button x:Name="MaxBtn" Content="&#xE922;" Style="{StaticResource Cap}" Click="OnMaximize" ToolTip="Maksymalizuj" AutomationProperties.Name="Maksymalizuj" />

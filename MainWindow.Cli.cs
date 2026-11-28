@@ -14,7 +14,10 @@ namespace Znatch;
 //   Znatch.exe --cli shot C:\x\page.png   screenshot of the page on screen
 public static class Cli
 {
-    public static string Pipe => $"Znatch-cli-{Environment.UserName}-{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
+    // a Znatch on its own data folder (ZNATCH_DATA: tests) has its own pipe: it never talks to yours
+    public static string Pipe => $"Znatch-cli-{Environment.UserName}-{System.Diagnostics.Process.GetCurrentProcess().SessionId}"
+        + (Environment.GetEnvironmentVariable("ZNATCH_DATA") is { Length: > 0 } d
+            ? "-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(Path.GetFullPath(d)).ToLowerInvariant())))[..8] : "");
 
     [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
@@ -33,18 +36,22 @@ public static class Cli
             ? new Uri(arg).AbsoluteUri : null;
     }
 
-    // a link clicked anywhere in Windows opens as a tab of the Znatch that's already running; false = none runs
+    // a link clicked anywhere in Windows opens as a tab of the Znatch that's already running; false = none runs.
+    // No links (Znatch started again from Start or the taskbar): the running one just comes to the front,
+    // never a second browser on the same profile.
     public static bool TrySend(IReadOnlyList<string> targets)
     {
         try
         {
+            // no Znatch listening: start at once instead of waiting out the connect timeout
+            if (!Directory.GetFiles(@"\\.\pipe\").Contains(@"\\.\pipe\" + Pipe, StringComparer.OrdinalIgnoreCase)) return false;
             using var pipe = new NamedPipeClientStream(".", Pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
             pipe.Connect(400);
             AllowSetForegroundWindow(-1); // the running Znatch may come to the front
             var w = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             var r = new StreamReader(pipe, leaveOpen: true);
-            w.WriteLine("open " + string.Join(" ", targets));
-            return r.ReadToEnd().StartsWith("otwarto");
+            w.WriteLine(targets.Count == 0 ? "show" : "open " + string.Join(" ", targets));
+            return r.ReadToEnd() is var reply && (reply.StartsWith("otwarto") || reply.StartsWith("pokazano"));
         }
         catch (Exception ex) when (ex is TimeoutException or IOException) { return false; }
     }
@@ -128,6 +135,10 @@ public partial class MainWindow
                 if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                 Activate();
                 return "otwarto";
+            case "show":
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+                return "pokazano";
             case "shot":
                 if (_active?.View?.CoreWebView2 is not { } c || _active.Private) return "błąd: na ekranie nie ma zwykłej strony";
                 if (!Path.IsPathFullyQualified(arg) || !arg.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return "błąd: podaj pełną ścieżkę pliku .png";

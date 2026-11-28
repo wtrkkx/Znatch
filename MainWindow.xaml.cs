@@ -918,7 +918,7 @@ public partial class MainWindow : Window
 
         DockPanel.SetDock(AddressBox, top ? Dock.Right : Dock.Top);
         FitAddress();
-        AddressBox.Margin = top ? new Thickness(6, 8, CaptionReserve, 8) : new Thickness(10, 2, 10, 10);
+        AddressBox.Margin = top ? new Thickness(6, 8, CaptionReserve, 8) : AddressBox.Parent == TopAddress ? new Thickness(0) : new Thickness(10, 2, 10, 10);
 
         DockPanel.SetDock(PinnedList, top ? Dock.Left : Dock.Top);
         PinnedList.ItemsPanel = (ItemsPanelTemplate)Resources[top ? "HPanel" : "Wrap"];
@@ -1108,13 +1108,17 @@ public partial class MainWindow : Window
     // dynamic viewport: the sidebar takes about a fifth of the window, within limits
     void FitStrip()
     {
-        bool narrow = Tiny && !_editing;
+        // icons only: the address moves above the page (the bar no longer widens while you type);
+        // the folded sidebar that slides out keeps the old way
+        bool addressUp = Tiny && !S.Folded;
+        bool narrow = Tiny && (addressUp || !_editing);
         // a width you dragged wins over the automatic fifth of the window
         Strip.Width = S.TopTabs ? double.NaN
             : S.StripWidth > 0 && (narrow ? S.StripWidth < 120 : !Tiny && S.StripWidth >= 120) ? Math.Min(S.StripWidth, 460) // a width you dragged, in its own mode
             : narrow ? 64 : Math.Clamp(ActualWidth * 0.2, 208, 280);
         StripGrip.Visibility = S.TopTabs ? Visibility.Collapsed : Visibility.Visible;
-        AddressBox.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        AddressBox.Visibility = narrow && !addressUp ? Visibility.Collapsed : Visibility.Visible;
+        MoveAddress(addressUp);
         BrandText.Visibility = S.TopTabs || narrow ? Visibility.Collapsed : Visibility.Visible;
         // tabs on top in a narrow window: with a single space its bar gives the room to the tabs
         SpaceScroll.Visibility = S.ShowSpaces && !(S.TopTabs && ActualWidth < 900 && S.Spaces.Count < 2) ? Visibility.Visible : Visibility.Collapsed;
@@ -1122,6 +1126,28 @@ public partial class MainWindow : Window
         ExtBtn.Visibility = S.TopTabs && ActualWidth < 900 && S.ExtensionFolders.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         // narrow window with tabs on top: the logo gives its room to the tabs
         Brand.Visibility = !S.ShowBrand || (S.TopTabs && ActualWidth < 720) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    int _addressAt; // its place among the sidebar's docked children, to go back to
+
+    void MoveAddress(bool up)
+    {
+        if (up && AddressBox.Parent == Strip)
+        {
+            _addressAt = Strip.Children.IndexOf(AddressBox);
+            Strip.Children.Remove(AddressBox);
+            TopAddress.Child = AddressBox;
+        }
+        else if (!up && AddressBox.Parent == TopAddress)
+        {
+            TopAddress.Child = null;
+            Strip.Children.Insert(_addressAt, AddressBox);
+            AddressBox.Margin = new Thickness(10, 2, 10, 10);
+        }
+        TopAddress.Visibility = up ? Visibility.Visible : Visibility.Collapsed;
+        if (!up) return;
+        AddressBox.Margin = new Thickness(0);
+        TopAddress.Margin = new Thickness(Strip.Width + 4, 4, CaptionReserve, 0); // from the page's edge to the window buttons
     }
 
     // "Jak w systemie": follow Windows switching light/dark while running

@@ -63,7 +63,9 @@ public partial class App : Application
         // started as admin by Settings' "Ustaw jako domyślną": register for the whole PC and end, no window
         if (args.Contains("--register-browser")) Environment.Exit(SettingsWindow.RegisterForAll());
         // as the default browser: a clicked link goes to the Znatch that's already open, no second window
-        if (!args.Contains("--smoke") && !args.Contains("--kiosk") && Znatch.MainWindow.UrlArgs().ToList() is { Count: > 0 } targets && Cli.TrySend(targets)) Environment.Exit(0);
+        // started again while one runs (Start, taskbar, a link): it goes to that one. Two on one profile clash (cdp.json, WebView2).
+        // A restart (--after) waits for the old one instead.
+        if (!args.Contains("--smoke") && !args.Contains("--kiosk") && !args.Contains("--after") && Cli.TrySend(Znatch.MainWindow.UrlArgs().ToList())) Environment.Exit(0);
         // a restart: the previous Znatch first finishes writing its files
         if (Array.IndexOf(args, "--after") is var ai and > 0 && ai + 1 < args.Length && int.TryParse(args[ai + 1], out var pid))
             try { System.Diagnostics.Process.GetProcessById(pid).WaitForExit(15000); } catch (ArgumentException) { }

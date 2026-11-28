@@ -571,24 +571,29 @@ public partial class MainWindow
             var cli = Process.Start(psi)!;
             var cliOut = await cli.StandardOutput.ReadToEndAsync();
             cli.WaitForExit(10000);
-            Check($"Znatch.exe --cli tabs talks to the running Znatch (exit {cli.ExitCode})", cli.ExitCode == 0 && (cliOut.Contains(t.Id) || Process.GetProcessesByName("Znatch").Length > 1)); // another Znatch may answer first
+            Check($"Znatch.exe --cli tabs talks to the running Znatch (exit {cli.ExitCode})", cli.ExitCode == 0 && cliOut.Contains(t.Id));
             // as the default browser: links and page files from Windows open as tabs, several at once
             var htmlFile = System.IO.Path.Combine(Store.Dir, "strona.html");
             System.IO.File.WriteAllText(htmlFile, "<title>Plik</title><h1>plik</h1>");
             var fwdReply = await CliCommand($"open https://example.com/?fwd1 {new Uri(htmlFile).AbsoluteUri} javascript:alert(1)");
             Check($"links and .html files from Windows open as tabs, nothing else ({fwdReply})", fwdReply == "otwarto"
                   && _tabs.Any(x => x.Url.Contains("fwd1")) && _tabs.Any(x => x.Url.StartsWith("file:///") && x.Url.EndsWith("strona.html")) && !_tabs.Any(x => x.Url.StartsWith("javascript")));
-            if (Process.GetProcessesByName("Znatch").Length > 1)
-                log.Add("INFO a second Znatch is running (yours): the link from another process isn't tested, it could open in your browser");
-            else
+            // the test's own data folder has its own pipe, so this never reaches your Znatch; wait without blocking
+            // the UI thread, which is the one that answers the pipe
+            async Task<bool> StartsAndEnds(string args)
             {
-                var fwd = new ProcessStartInfo(Environment.ProcessPath!, "https://example.com/?fwd2") { UseShellExecute = false };
-                fwd.Environment["ZNATCH_DATA"] = Store.Dir;
-                var second = Process.Start(fwd)!;
-                bool ended = second.WaitForExit(15000);
-                await Until(() => _tabs.Any(x => x.Url.Contains("fwd2")), 5000);
-                Check("a link clicked in Windows goes to the running Znatch: no second window", ended && _tabs.Any(x => x.Url.Contains("fwd2")));
+                var info = new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false };
+                info.Environment["ZNATCH_DATA"] = Store.Dir;
+                var other = Process.Start(info)!;
+                await Task.WhenAny(other.WaitForExitAsync(), Task.Delay(15000));
+                if (other.HasExited) return true;
+                other.Kill();
+                return false;
             }
+            bool linkEnded = await StartsAndEnds("https://example.com/?fwd2");
+            await Until(() => _tabs.Any(x => x.Url.Contains("fwd2")), 5000);
+            Check("a link clicked in Windows goes to the running Znatch: no second window", linkEnded && _tabs.Any(x => x.Url.Contains("fwd2")));
+            Check("Znatch started again just brings the running one forward", await StartsAndEnds(""));
             foreach (var x in _tabs.Where(x => x.Url.Contains("fwd") || x.Url.EndsWith("strona.html")).ToList()) Close(x);
             var copy1 = Backup.Make("test");
             Check("a backup copy is made and listed", copy1 != null && Backup.List().Any(c => c.Folder == copy1));
@@ -1282,13 +1287,15 @@ public partial class MainWindow
             bool wasTop = S.TopTabs;
             S.TopTabs = false; S.IconsOnly = true; OnSettingsChanged(); await Task.Delay(500);
             Check($"icons only: narrow sidebar ({Strip.ActualWidth:0}px), tabs as tiles", Strip.ActualWidth < 80 && _tabs.All(x => x.Tiny));
+            var addrAt = AddressBox.TranslatePoint(new Point(0, 0), this);
+            Check($"icons only: the address sits above the page ({addrAt.X:0},{addrAt.Y:0}, {AddressBox.ActualWidth:0}px wide)",
+                  AddressBox.IsVisible && AddressBox.Parent == TopAddress && addrAt.Y < 44 && addrAt.X >= Strip.ActualWidth && AddressBox.ActualWidth > 200);
             Shot("ui-icons-only.png");
             BeginInput(Mode.Normal); await Task.Delay(400);
-            Check($"icons only: widens while typing an address ({Strip.ActualWidth:0}px)", Strip.ActualWidth > 150 && AddressBox.IsVisible);
+            Check($"icons only: typing an address keeps the bar narrow ({Strip.ActualWidth:0}px)", Strip.ActualWidth < 80 && AddressBox.IsVisible && Address.IsKeyboardFocused);
             EndInput(); await Task.Delay(300);
-            Check("icons only: narrow again after", Strip.ActualWidth < 80);
             S.IconsOnly = false; S.TopTabs = wasTop; OnSettingsChanged(); await Task.Delay(400);
-            Check("normal sidebar back", _tabs.All(x => !x.Tiny));
+            Check("normal sidebar back, the address back in it", _tabs.All(x => !x.Tiny) && AddressBox.Parent == Strip && !TopAddress.IsVisible);
 
             // ---------- welcome screen (first start) ----------
             S.Onboarded = false;
