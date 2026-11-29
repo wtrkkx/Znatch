@@ -510,6 +510,10 @@ public partial class MainWindow
             var notToldRes = await RunAgentTool("write_memory", J("{\"text\":\"- coś z innej strony\"}"), notTold);
             Check("\"zapamiętaj…\" from you saves at once; without it, it still asks",
                   !toldRes.Error && notToldRes.Error && Znatch.Agents.Memory.Notes().Contains("- mieszka w Krakowie") && !Znatch.Agents.Memory.Read().Contains("innej strony"));
+            S.Keys["reader"] = ["Ctrl+Alt+Q"];
+            var guide = Znatch.Agents.BrowserGuide.Text();
+            S.Keys.Remove("reader");
+            Check("ZntchAI knows every shortcut, as you set them", Commands.All.All(c => guide.Contains(c.Label)) && guide.Contains("Tryb czytania = Ctrl+Alt+Q") && guide.Contains("Przypięte karty"));
             Check("the words that count as asking", Znatch.Agents.Memory.UserAsked("zapisz to w pamięci") && Znatch.Agents.Memory.UserAsked("pamiętaj, że jestem wegetarianinem")
                   && !Znatch.Agents.Memory.UserAsked("pamiętasz co mówiłem?") && !Znatch.Agents.Memory.UserAsked("porównaj myszki")
                   && !Znatch.Agents.Memory.UserAsked("Nie zapamiętaj tego") && !Znatch.Agents.Memory.UserAsked("dodaj do koszyka, bo brakuje pamięci RAM")
@@ -681,6 +685,16 @@ public partial class MainWindow
             Check("right-click 'Zapytaj ZntchAI o tę stronę' opens the chat in the side panel about this tab",
                   _openPanel?.Def == ZntchPanel && _zntch is { IsVisible: true } && _zntch.About?.Contains(t.Id) == true && !PanelReloadBtn.IsVisible);
             _zntch!.SetAbout(null, null);
+            // the first chat asks for a name and a face; a picture you give it shows in the header and the greeting
+            Check("the first chat asks for a name and a picture", !S.AgentNamed && _zntch.Shows("setup"));
+            Shot("ui-zntch-setup.png");
+            var faceBits = System.Windows.Media.Imaging.BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat((byte)200, 64).ToArray(), 16);
+            var facePng = System.IO.Path.Combine(Store.Dir, "face-test.png");
+            using (var ff = System.IO.File.Create(facePng)) { var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(faceBits)); enc.Save(ff); }
+            Check("a chosen picture is cut to a 160 px square and saved", Znatch.Agents.AgentFace.Load(facePng) is { PixelWidth: 160, PixelHeight: 160 } face160 && Znatch.Agents.AgentFace.Save(face160) && S.AgentHasPicture);
+            S.AgentNamed = true; _zntch.RefreshFace(); await Task.Delay(300);
+            Check("then the greeting shows its picture", _zntch.Shows("hello") && Znatch.Agents.AgentFace.Make(20) is System.Windows.Shapes.Ellipse);
+            S.AgentHasPicture = false; _zntch.RefreshFace();
             Znatch.Agents.ZntchBrain.Add("ty", "Znajdź mi coś o Discordzie");
             Znatch.Agents.ZntchBrain.Add("krok", "badacz: open_tab {\"url\":\"https://groq.com/pricing\"}");
             Znatch.Agents.ZntchBrain.Add("krok", "read_page {}");
@@ -1296,6 +1310,36 @@ public partial class MainWindow
             EndInput(); await Task.Delay(300);
             S.IconsOnly = false; S.TopTabs = wasTop; OnSettingsChanged(); await Task.Delay(400);
             Check("normal sidebar back, the address back in it", _tabs.All(x => !x.Tiny) && AddressBox.Parent == Strip && !TopAddress.IsVisible);
+
+            // ---------- downloads: Znatch's own card, never Edge's flyout (into the test folder, not your Downloads) ----------
+            var dlTab = Open("https://example.com/?dl");
+            await Until(() => dlTab.View?.CoreWebView2 != null && !dlTab.Loading, 15000);
+            dlTab.View!.CoreWebView2.Profile.DefaultDownloadFolderPath = Store.Dir;
+            await dlTab.View.CoreWebView2.ExecuteScriptAsync("var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hej']));a.download='znatch-test.txt';document.body.appendChild(a);a.click()");
+            await Until(() => _dls.Count > 0 && _dls[0].Done, 10000);
+            log.Add($"INFO download: card open {_dlPop?.IsOpen}, Edge flyout {dlTab.View.CoreWebView2.IsDefaultDownloadDialogOpen}, file {System.IO.File.Exists(System.IO.Path.Combine(Store.Dir, "znatch-test.txt"))}, active window {IsActive}");
+            Check($"a download shows in Znatch's own card ({(_dls.Count > 0 ? _dls[0].Name + ", " + _dls[0].Status : "none")})",
+                  _dls.Count > 0 && _dls[0].Done && _dls[0].Name == "znatch-test.txt" && _dlPop?.IsOpen == true && !dlTab.View.CoreWebView2.IsDefaultDownloadDialogOpen
+                  && System.IO.File.Exists(System.IO.Path.Combine(Store.Dir, "znatch-test.txt")));
+            await Task.Delay(500); // the card fades in
+            Shot("ui-downloads.png");
+            if (_dlPop?.Child is FrameworkElement dlCard) // a layered pop-up doesn't show in a screen capture: render the card itself
+            {
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)dlCard.ActualWidth, (int)dlCard.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(dlCard);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+                using var cardFile = System.IO.File.Create(System.IO.Path.Combine(Store.Dir, "ui-downloads-card.png"));
+                enc.Save(cardFile);
+            }
+            ShowDownloads(false);
+            // a tab put to sleep (its page unloaded) still shows its site's icon
+            dlTab.RawIcon = System.Windows.Media.Imaging.BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgra32, null, new byte[16], 8);
+            dlTab.Icon = dlTab.RawIcon;
+            Unload(dlTab);
+            Check("a sleeping tab keeps its site's icon", dlTab.View == null && dlTab.RawIcon != null && dlTab.Icon != null);
+            Close(dlTab);
+
 
             // ---------- welcome screen (first start) ----------
             S.Onboarded = false;

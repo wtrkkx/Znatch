@@ -292,7 +292,7 @@ public partial class MainWindow
         _openPanel = item;
         _lastPanel = item.Def.Name;
         item.Active = true;
-        PanelTitle.Text = item.Def.Name;
+        PanelTitle.Text = item.Def == ZntchPanel ? S.AgentName : item.Def.Name; // the assistant by the name you gave it
         foreach (var (name, p) in _panelViews.ToList()) // the one switched away from starts counting towards sleep
             if (name != item.Def.Name && p.View.Visibility == Visibility.Visible)
             {
@@ -431,6 +431,8 @@ public partial class MainWindow
     }
 
     void OnPanelClose(object sender, RoutedEventArgs e) => ClosePanel();
+
+    internal void RetitleZntch() { if (_openPanel?.Def == ZntchPanel) PanelTitle.Text = S.AgentName; }
 
     // The shared engine. FedCM is off: it is Chrome's own grey "Sign in with Google" box, drawn by the engine and
     // impossible to style. Without it Google uses its classic sign-in window, which opens in Znatch's own card.

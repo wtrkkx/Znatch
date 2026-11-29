@@ -312,6 +312,12 @@
                                         <TextBox x:Name="AgentNameBox" LostFocus="OnAiChanged" MaxLength="30" />
                                     </DockPanel>
                                     <DockPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Zdjęcie" Width="110" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" Content="Usuń" Style="{StaticResource Btn}" Click="OnAgentPictureRemove" Margin="6,0,0,0" />
+                                        <Button DockPanel.Dock="Right" Content="Wybierz…" Style="{StaticResource Btn}" Click="OnAgentPicture" Margin="6,0,0,0" />
+                                        <ContentControl x:Name="AgentFaceBox" HorizontalAlignment="Left" Focusable="False" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,8,0,0">
                                         <TextBlock Text="Klucz API" Width="110" VerticalAlignment="Center" />
                                         <Button DockPanel.Dock="Right" Content="Usuń" Style="{StaticResource Btn}" Click="OnDeleteKey" Margin="6,0,0,0" />
                                         <Button DockPanel.Dock="Right" Content="Zapisz" Style="{StaticResource Btn}" Click="OnSaveKey" Margin="6,0,0,0" />

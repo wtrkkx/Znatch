@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>Znatch</AssemblyName>
-    <Version>0.9.19</Version>
+    <Version>0.9.20</Version>
     <Product>Znatch</Product>
     <ApplicationIcon>Assets\znatch.ico</ApplicationIcon>
     <!-- ThemeMode (Fluent / Windows 11 look) is still marked experimental -->

@@ -113,6 +113,8 @@ public sealed class Settings
     // the assistant (off by default: with it off, none of its code loads); its key is in Credential Manager
     public bool AiEnabled { get; set; }
     public string AgentName { get; set; } = "ZntchAI";
+    public bool AgentNamed { get; set; } // the first chat asked for a name and a picture (or you skipped it)
+    public bool AgentHasPicture { get; set; } // agent-avatar.png in the data folder; otherwise the Z mark
     public string AgentModel { get; set; } = "claude-haiku-5-5"; // the model doing the steps
     public string AgentPlanner { get; set; } = "claude-opus-5-5"; // advisor for planning; "" = none
     public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing: allow; MCP tools: ask)

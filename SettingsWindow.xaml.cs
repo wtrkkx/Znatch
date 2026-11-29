@@ -268,6 +268,7 @@ public partial class SettingsWindow : Window
         AiMemory.Content ??= Znatch.Agents.ZntchConfig.MemoryCard();
         AiBox.IsChecked = s.AiEnabled;
         AgentNameBox.Text = s.AgentName;
+        AgentFaceBox.Content = Znatch.Agents.AgentFace.Make(30);
         LimitBox.Text = s.AgentDailyLimitUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
         double spent = Znatch.Agents.Usage.Spent();
         SpentText.Text = $"wydano {spent:0.000} $, zostało {Math.Max(0, s.AgentDailyLimitUsd - spent):0.00} $";
@@ -278,13 +279,34 @@ public partial class SettingsWindow : Window
             : s.CdpEnabled ? "Zadziała po ponownym uruchomieniu Znatch." : "Wyłączone. Włączone działa tylko na 127.0.0.1, na losowym porcie.";
     }
 
+    void OnAgentPicture(object sender, RoutedEventArgs e)
+    {
+        if (Znatch.Agents.AgentFace.Pick(this) is not { } path) return;
+        if (Znatch.Agents.AgentFace.Load(path) is not { } img || !Znatch.Agents.AgentFace.Save(img)) { KeyState.Text = "Nie udało się wczytać tego obrazu."; return; }
+        Settings.Current.AgentNamed = true;
+        Settings.Current.Save();
+        AgentFaceBox.Content = Znatch.Agents.AgentFace.Make(30);
+        Znatch.Agents.ZntchChat.Instance?.RefreshFace();
+    }
+
+    void OnAgentPictureRemove(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.AgentHasPicture = false;
+        Settings.Current.Save();
+        try { System.IO.File.Delete(Znatch.Agents.AgentFace.File); } catch (System.IO.IOException) { }
+        AgentFaceBox.Content = Znatch.Agents.AgentFace.Make(30);
+        Znatch.Agents.ZntchChat.Instance?.RefreshFace();
+    }
+
     void OnAiChanged(object sender, RoutedEventArgs e)
     {
         if (!_ready) return;
         var s = Settings.Current;
         bool cdpBefore = s.CdpEnabled;
         s.AiEnabled = AiBox.IsChecked == true;
+        var nameBefore = s.AgentName;
         s.AgentName = AgentNameBox.Text.Trim() is { Length: > 0 } n ? n : "ZntchAI";
+        if (s.AgentName != nameBefore) { s.AgentNamed = true; Znatch.Agents.ZntchChat.Instance?.RefreshFace(); } // named here: the chat needn't ask
         if (double.TryParse(LimitBox.Text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lim)
             && Math.Clamp(lim, 0, 100_000) is var credits && Math.Abs(credits - s.AgentDailyLimitUsd) > 0.0001)
         {

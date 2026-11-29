@@ -133,6 +133,28 @@ begin
     or RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', v) and (v <> '') and (v <> '0.0.0.0');
 end;
 
+// Pinning Znatch to the taskbar copies the Start shortcut, icon path included. That path names the old version's
+// icon file, which [InstallDelete] removes: the taskbar then shows a blank page. Point the copy at this version's.
+// (WScript.Shell keeps the shortcut's AppUserModelID, so the window still groups under it.)
+procedure CurStepChanged(CurStep: TSetupStep);
+var shell, lnk: Variant; path: String;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  path := ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Znatch.lnk');
+  if not FileExists(path) then Exit;
+  try
+    shell := CreateOleObject('WScript.Shell');
+    lnk := shell.CreateShortcut(path);
+    if CompareText(lnk.TargetPath, ExpandConstant('{app}\Znatch.exe')) = 0 then
+    begin
+      lnk.IconLocation := ExpandConstant('{app}\znatch-{#AppVersion}.ico,0');
+      lnk.Save;
+    end;
+  except
+    // a shortcut we can't rewrite keeps its old icon; never fail the install for it
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 var code: Integer;
 begin

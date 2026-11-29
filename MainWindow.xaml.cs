@@ -119,6 +119,8 @@ public partial class MainWindow : Window
             foreach (var x in s.Tabs)
                 _tabs.Add(new Tab { Group = _groups.FirstOrDefault(g => g.Id == x.Group), Url = x.Url, Title = x.Title, Pinned = x.Pinned, Space = SpaceById(x.Space)?.Id ?? S.Spaces[0].Id,
                                     ScrollY = x.ScrollY, RestoreScroll = x.ScrollY > 0, Rewake = true });
+            // restored tabs sleep until opened: their sites' icons come from the icon cache meanwhile
+            foreach (var t in _tabs.Where(t => t.RawIcon == null && Logos.Site(t.Host) is System.Windows.Media.Imaging.BitmapSource)) { t.RawIcon = (System.Windows.Media.Imaging.BitmapSource)Logos.Site(t.Host)!; t.Icon = Themed(t.RawIcon); }
             var left = s.Active >= 0 && s.Active < _tabs.Count ? _tabs[s.Active] : null;
             if (left != null) _space = left.Space; // the space you left it in
             // Znatch opens on your first pinned tab there; without pins, on the tab you left
@@ -308,7 +310,7 @@ public partial class MainWindow : Window
         RegisterDark(t, core);
         UpdateCosmetic(t, core);
         core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
-        core.DownloadStarting += (_, e) => { if (Kiosk) { e.Cancel = true; return; } RecordDownload(e); }; // a kiosk downloads nothing
+        core.DownloadStarting += (_, e) => { if (Kiosk) { e.Cancel = true; return; } RecordDownload(e); AddDownload(e); }; // a kiosk downloads nothing
 
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -568,8 +570,7 @@ public partial class MainWindow : Window
     {
         if (t.View is not { } v) return;
         t.View = null;
-        t.Suspended = false;
-        t.Icon = t.RawIcon = null;
+        t.Suspended = false; // the favicon stays: a sleeping tab still shows its site
         Host.Children.Remove(v);
         v.Dispose();
     }
@@ -1365,8 +1366,9 @@ public partial class MainWindow : Window
         if (layout != _layoutKey) ApplyLayout();
         foreach (var t in _tabs)
         {
+            if (theme) t.Icon = Themed(t.RawIcon); // sleeping tabs keep their icon too
             if (t.View is not { } v) continue;
-            if (theme) { v.DefaultBackgroundColor = CardColor(); t.Icon = Themed(t.RawIcon); }
+            if (theme) v.DefaultBackgroundColor = CardColor();
             if (v.CoreWebView2 is { } c) ApplyProfile(t, c); // adblock / tracker level may have changed
         }
         if (theme)
@@ -1531,7 +1533,7 @@ public partial class MainWindow : Window
         ["forward"] = Do(() => { if (Core?.CanGoForward == true) Core.GoForward(); }),
         ["history"] = Do(() => BeginInput(Mode.History)),
         ["tab-history"] = Do(ShowTabHistory),
-        ["downloads"] = Do(() => Core?.OpenDefaultDownloadDialog()),
+        ["downloads"] = Do(() => ShowDownloads(_dlPop?.IsOpen != true)),
         ["paste-go"] = Do(PasteAndGo),
         ["copy-url"] = Do(() => { if (_active != null && TryClipboard(() => Clipboard.SetText(_active.Url))) ShowToast("\uE8C8", "Skopiowano adres"); }),
         ["hard-reload"] = Do(() => Cdp("Page.reload", new { ignoreCache = true })),

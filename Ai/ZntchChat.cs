@@ -26,7 +26,9 @@ public sealed class ZntchChat : Border, IAskSurface
     readonly StackPanel _agents = new() { Margin = new Thickness(14, 0, 14, 4) };
     readonly TextBlock _cost = new() { FontSize = 11, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center };
     readonly ZMark _mark = new() { Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
-    readonly ZntchLogo _logo = new() { Width = 20, Height = 20, Margin = new Thickness(0, 0, 8, 0) };
+    FrameworkElement _logo = Face20(); // your picture for it, or the Z
+    readonly DockPanel _head = new() { Margin = new Thickness(14, 2, 8, 4) };
+    static FrameworkElement Face20() { var f = AgentFace.Make(20); f.Margin = new Thickness(0, 0, 8, 0); f.VerticalAlignment = VerticalAlignment.Center; return f; }
     TaskCompletionSource<int>? _ask;
     string? _aboutContext; // "ask about this page": which tab the next message is about
 
@@ -48,7 +50,7 @@ public sealed class ZntchChat : Border, IAskSurface
         tools.Children.Add(mem = Round("", "Pamięć (plik Markdown: czytaj, edytuj, usuń)", () => ShowMemory(mem!)));
         tools.Children.Add(Round("", "Ustawienia ZntchAI: model, uprawnienia, agenci", _main.OpenAiSettings));
         DockPanel.SetDock(tools, Dock.Right);
-        var head = new DockPanel { Margin = new Thickness(14, 2, 8, 4) };
+        var head = _head;
         head.Children.Add(tools);
         head.Children.Add(_logo);
         head.Children.Add(_mark);
@@ -536,12 +538,68 @@ public sealed class ZntchChat : Border, IAskSurface
         _scroll.ScrollToEnd();
     }
 
+    internal bool Shows(string tag) => _list.Children.OfType<FrameworkElement>().Any(x => x.Tag as string == tag); // for the smoke test
+
+    // a new name or picture: the header and the greeting show it at once
+    internal void RefreshFace()
+    {
+        int at = _head.Children.IndexOf(_logo);
+        _head.Children.Remove(_logo);
+        _logo = Face20();
+        _head.Children.Insert(Math.Max(0, at), _logo);
+        _main.RetitleZntch();
+        Render();
+    }
+
+    // the very first chat: give it a name and a face (both stay editable in Settings → ZntchAI)
+    FrameworkElement Setup()
+    {
+        var s = Settings.Current;
+        System.Windows.Media.Imaging.BitmapSource? picked = AgentFace.Picture();
+        var face = new ContentControl { Content = AgentFace.Make(72, picked), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 18, 0, 12), Cursor = Cursors.Hand, ToolTip = "Wybierz zdjęcie" };
+        var title = new TextBlock { Text = "Poznajmy się", FontFamily = ChatRender.Display, FontSize = 24, FontWeight = FontWeights.Light };
+        var sub = new TextBlock { Text = "Jak mam się nazywać? Możesz też dać mi zdjęcie profilowe.", TextWrapping = TextWrapping.Wrap, Opacity = 0.65, Margin = new Thickness(0, 6, 0, 12), FontSize = 13 };
+        foreach (var t in new[] { title, sub }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        var name = new TextBox { Text = s.AgentName, MaxLength = 30, Margin = new Thickness(0, 0, 0, 10) };
+        System.Windows.Automation.AutomationProperties.SetName(name, "Imię asystenta");
+        void Pick()
+        {
+            if (AgentFace.Pick(Window.GetWindow(this)) is not { } path) return;
+            if (AgentFace.Load(path) is { } img) { picked = img; face.Content = AgentFace.Make(72, img); }
+        }
+        face.MouseLeftButtonUp += (_, _) => Pick();
+        void Done(bool keep)
+        {
+            if (keep)
+            {
+                s.AgentName = name.Text.Trim() is { Length: > 0 } n ? n : "ZntchAI";
+                if (picked != null && picked != AgentFace.Picture()) AgentFace.Save(picked);
+            }
+            s.AgentNamed = true;
+            s.Save();
+            RefreshFace();
+        }
+        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Done(true); } };
+        var buttons = new WrapPanel();
+        foreach (var b in new[] { ChatRender.Pill("Wybierz zdjęcie", "PNG, JPG albo WebP", Pick), ChatRender.Pill("Gotowe", "Zapisz imię i zdjęcie", () => Done(true)), ChatRender.Pill("Pomiń", "Zostaw ZntchAI i logo Z", () => Done(false)) })
+        {
+            b.Margin = new Thickness(0, 0, 6, 6);
+            buttons.Children.Add(b);
+        }
+        var panel = new StackPanel { Tag = "setup", Children = { face, title, sub, name, buttons } };
+        Motion.Enter(panel);
+        Dispatcher.InvokeAsync(() => { name.Focus(); name.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+        return panel;
+    }
+
     // an empty conversation: the logo, who it is, three things to start with
     FrameworkElement Welcome()
     {
-        var logo = new ZntchLogo { Width = 56, Height = 56, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 18, 0, 12) };
-        logo.Twinkle(true);
-        logo.Unloaded += (_, _) => logo.Twinkle(false); // nothing animates off screen
+        if (!Settings.Current.AgentNamed) return Setup();
+        var logo = AgentFace.Make(56);
+        logo.HorizontalAlignment = HorizontalAlignment.Left;
+        logo.Margin = new Thickness(0, 18, 0, 12);
+        if (logo is ZntchLogo z) { z.Twinkle(true); z.Unloaded += (_, _) => z.Twinkle(false); } // nothing animates off screen
         var title = new TextBlock { Text = $"Cześć, tu {ZntchBrain.Name}", FontFamily = ChatRender.Display, FontSize = 24, FontWeight = FontWeights.Light };
         var sub = new TextBlock { Text = "Szukam i czytam w swojej karcie w tle, Twoich nie ruszam. Zanim coś kupię, wyślę albo usunę, zapytam.", TextWrapping = TextWrapping.Wrap, Opacity = 0.65, Margin = new Thickness(0, 6, 0, 16), FontSize = 13 };
         foreach (var t in new[] { title, sub }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
