@@ -11,6 +11,17 @@ namespace Znatch;
 // read or typed; page text goes back marked as untrusted data.
 public partial class MainWindow
 {
+    // Znatch's own commands the assistant may run for you (Settings → Skróty). Left out: ones that open a modal
+    // window and wait (settings), read the clipboard (paste-go), ask for a click on the page (hide) or have their own
+    // tool with a question (close).
+    static readonly string[] AgentCommands =
+    [
+        "back", "forward", "hard-reload", "copy-url", "downloads", "history", "tab-history",
+        "new-tab", "private", "tor", "private-space", "reopen", "duplicate", "bookmark", "next-tab", "prev-tab", "move-left", "move-right",
+        "next-space", "prev-space", "layout", "fold", "sidebar", "panel", "split", "split-next", "split-prev", "fullscreen",
+        "shield", "reader", "dark", "capture", "pip", "hidden",
+    ];
+
     public static readonly ToolDef[] AgentTools =
     [
         // tabs
@@ -36,6 +47,11 @@ public partial class MainWindow
         new("list_spaces", "Lista przestrzeni.", """{"properties":{}}"""),
         new("switch_space", "Przechodzi do przestrzeni.", """{"properties":{"space":{"type":"string"}},"required":["space"]}"""),
         new("list_downloads", "Ostatnie pobrane pliki.", """{"properties":{}}"""),
+        new("browser_command", "Wykonuje polecenie Znatcha, to samo co skrót klawiszowy (np. dark = ciemny tryb tej strony, reader = tryb czytania, layout = karty u góry/po lewej, "
+            + "sidebar = same ikony, fold = schowaj pasek, fullscreen, pip = wideo w okienku, capture = zrzut strony, private = karta prywatna). "
+            + "Polecenia strony działają na karcie na ekranie; podaj tab, żeby najpierw na nią przełączyć.",
+            $$$"""{"properties":{"command":{"type":"string","enum":{{{JsonSerializer.Serialize(AgentCommands)}}}},"tab":{"type":"string"}},"required":["command"]}"""),
+        new("set_theme", "Zmienia motyw Znatcha (nazwa albo klucz motywu; „system” = jak w Windows).", """{"properties":{"theme":{"type":"string"}},"required":["theme"]}"""),
         // memory and skills
         new("read_memory", "Czyta pamięć (plik Markdown, który użytkownik widzi i może edytować).", """{"properties":{}}"""),
         new("write_memory", "Zapisuje do pamięci krótką notatkę (append) albo całość (replace). Nigdy haseł ani danych kart.", """{"properties":{"text":{"type":"string"},"mode":{"type":"string","enum":["append","replace"]}},"required":["text"]}"""),
@@ -170,6 +186,31 @@ public partial class MainWindow
                 Activate(tabs[0]);
                 foreach (var t in tabs.Skip(1)) AddPane(t);
                 return Ok($"Podzielono na {tabs.Count}.");
+            }
+            case "browser_command":
+            {
+                var id = Str(input, "command");
+                if (!AgentCommands.Contains(id) || Commands.ById(id) is not { } cmd) return Err("Nie ma takiego polecenia. Są: " + string.Join(", ", AgentCommands));
+                if (input.TryGetProperty("tab", out _))
+                {
+                    if (AgentTab(input, run) is not { Hidden: false } on) return Err("Nie ma takiej karty (polecenia działają na kartach użytkownika).");
+                    Activate(on);
+                    await Settle(on, run);
+                }
+                _actions ??= Actions();
+                if (!_actions.TryGetValue(id, out var act) || !act()) return Err($"„{cmd.Label}” teraz nie zadziałało (np. na ekranie nie ma strony).");
+                return Ok($"Zrobione: {cmd.Label}.");
+            }
+            case "set_theme":
+            {
+                var want = Str(input, "theme").Trim();
+                var hit = App.Themes.FirstOrDefault(p => p.Key.Equals(want, StringComparison.OrdinalIgnoreCase) || p.Value.Name.Equals(want, StringComparison.OrdinalIgnoreCase));
+                if (want.Equals("system", StringComparison.OrdinalIgnoreCase)) hit = new("system", App.Resolve("system") with { Name = "jak w Windows" });
+                if (hit.Key == null) return Err("Nie ma takiego motywu. Są: system, " + string.Join(", ", App.Themes.Select(p => $"{p.Value.Name} ({p.Key})")));
+                S.Theme = hit.Key;
+                S.Save();
+                OnSettingsChanged();
+                return Ok($"Motyw: {hit.Value.Name}.");
             }
             case "pin_tab":
             {

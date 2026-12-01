@@ -506,7 +506,9 @@ public sealed class ZntchChat : Border, IAskSurface
         _live?.Finish(DateTime.Now); // the old block stops its clock and its Z
         _live = null;
         _list.Children.Clear();
-        if (ZntchBrain.Lines.Count == 0) _list.Children.Add(Welcome());
+        // not named yet (a new install, or an update for someone who already chatted): the setup comes first, whatever is below
+        if (!Settings.Current.AgentNamed) _list.Children.Add(Setup());
+        else if (ZntchBrain.Lines.Count == 0) _list.Children.Add(Welcome());
         var lines = ZntchBrain.Lines.ToList();
         int lastMine = lines.FindLastIndex(x => x.Mine);
         ThinkingBlock? block = null;
@@ -525,7 +527,7 @@ public sealed class ZntchChat : Border, IAskSurface
         }
         if (ZntchBrain.Running) StartLive();
         _about.Background = ChatRender.Glass();
-        _scroll.ScrollToEnd();
+        if (Settings.Current.AgentNamed) _scroll.ScrollToEnd(); else _scroll.ScrollToTop(); // the setup card sits on top: keep it in view
     }
 
     // "Myślę…" right away, before the first step
@@ -595,7 +597,6 @@ public sealed class ZntchChat : Border, IAskSurface
     // an empty conversation: the logo, who it is, three things to start with
     FrameworkElement Welcome()
     {
-        if (!Settings.Current.AgentNamed) return Setup();
         var logo = AgentFace.Make(56);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         logo.Margin = new Thickness(0, 18, 0, 12);

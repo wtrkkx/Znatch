@@ -12,7 +12,7 @@ public static class ZntchConfig
     [
         ("Karty", ["list_tabs", "open_tab", "close_tab", "switch_tab", "group_tabs", "split_view", "pin_tab"]),
         ("Strona", ["read_page", "screenshot", "click", "type", "scroll", "wait_for", "run_js"]),
-        ("Przeglądarka", ["search_history", "list_bookmarks", "add_bookmark", "list_spaces", "switch_space", "list_downloads"]),
+        ("Przeglądarka", ["search_history", "list_bookmarks", "add_bookmark", "list_spaces", "switch_space", "list_downloads", "browser_command", "set_theme"]),
         ("Pamięć, umiejętności, zadania", ["read_memory", "write_memory", "run_skill", "schedule_task", "list_tasks", "cancel_task"]),
         ("Agenci i rozmowa", ["delegate", "create_agent", "ask_user"]),
     ];
@@ -40,6 +40,7 @@ public static class ZntchConfig
         ["scroll"] = "Przewijanie", ["wait_for"] = "Czekanie na stronę", ["run_js"] = "Uruchamianie kodu",
         ["search_history"] = "Szukanie w historii", ["list_bookmarks"] = "Zakładki", ["add_bookmark"] = "Dodawanie zakładek",
         ["list_spaces"] = "Przestrzenie", ["switch_space"] = "Zmiana przestrzeni", ["list_downloads"] = "Pobrane pliki",
+        ["browser_command"] = "Polecenia przeglądarki", ["set_theme"] = "Zmiana motywu",
         ["read_memory"] = "Czytanie pamięci", ["write_memory"] = "Zapis w pamięci", ["run_skill"] = "Umiejętności",
         ["schedule_task"] = "Planowanie zadań", ["list_tasks"] = "Zaplanowane zadania", ["cancel_task"] = "Usuwanie zadań",
         ["delegate"] = "Zlecanie agentom", ["create_agent"] = "Tworzenie agentów", ["ask_user"] = "Pytanie Ciebie",

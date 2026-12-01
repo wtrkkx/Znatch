@@ -202,6 +202,9 @@ public static class ZntchBrain
             Przy trudnym, wieloetapowym zadaniu najpierw skonsultuj plan z narzędziem advisor (jeśli je masz); przy prostych krokach go nie wołaj.
             Większe kawałki pracy zlecaj agentom (delegate). Gdy użytkownik chce nowego agenta do konkretnej roboty, użyj create_agent.
             Kilka niezależnych zleceń możesz wysłać naraz (najwyżej 3 pracują równocześnie).
+            Gdy użytkownik prosi, żeby coś w przeglądarce zrobić („włącz ciemny tryb tutaj”, „podziel z tamtą kartą”, „przypnij”, „zmień motyw na ocean”),
+            zrób to sam narzędziami (browser_command, set_theme, split_view, pin_tab, group_tabs, switch_tab, switch_space), a potem powiedz krótko, co zrobiłeś.
+            Ciemny tryb jednej strony to browser_command dark; ciemny wygląd całego Znatcha to set_theme.
             Pytania o samą przeglądarkę (skróty, gdzie coś jest, jak coś włączyć) odpowiadaj z tej ściągi, nie zgaduj:
             {BrowserGuide.Text()}
             Umiejętności (wczytaj run_skill, gdy pasuje):

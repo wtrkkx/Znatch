@@ -170,6 +170,8 @@ public static class ChatRender
             "list_spaces" => "Patrzy na przestrzenie",
             "switch_space" => "Zmienia przestrzeń",
             "list_downloads" => "Przegląda pobrane",
+            "browser_command" => Commands.ById(Arg("command"))?.Label is { } label ? label : "Wykonuje polecenie przeglądarki",
+            "set_theme" => $"Zmienia motyw na {Arg("theme")}",
             "read_memory" => "Czyta pamięć",
             "write_memory" => "Zapisuje w pamięci",
             "run_skill" => $"Używa umiejętności {Arg("name")}",

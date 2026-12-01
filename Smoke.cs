@@ -687,6 +687,22 @@ public partial class MainWindow
             _zntch!.SetAbout(null, null);
             // the first chat asks for a name and a face; a picture you give it shows in the header and the greeting
             Check("the first chat asks for a name and a picture", !S.AgentNamed && _zntch.Shows("setup"));
+            Znatch.Agents.ZntchBrain.Add("ty", "rozmowa sprzed aktualizacji");
+            _zntch.RefreshFace(); await Task.Delay(200);
+            Check("someone who already chatted gets the setup too, on top", _zntch.Shows("setup"));
+            Znatch.Agents.ZntchBrain.NewChat(); await Task.Delay(200);
+            // it runs Znatch's own commands and changes the theme when asked
+            var cmdRun = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false) };
+            var themeBefore = S.Theme;
+            var cmdOk = await RunAgentTool("browser_command", J("{\"command\":\"sidebar\"}"), cmdRun);
+            bool iconsNow = S.IconsOnly;
+            await RunAgentTool("browser_command", J("{\"command\":\"sidebar\"}"), cmdRun);
+            var cmdBad = await RunAgentTool("browser_command", J("{\"command\":\"settings\"}"), cmdRun);
+            var themeOk = await RunAgentTool("set_theme", J("{\"theme\":\"ocean\"}"), cmdRun);
+            bool oceanNow = S.Theme == "ocean";
+            S.Theme = themeBefore; OnSettingsChanged();
+            Check($"ZntchAI runs Znatch's commands ({cmdOk.Text}) and changes the theme ({themeOk.Text}); settings stay out of its reach",
+                  !cmdOk.Error && iconsNow && !S.IconsOnly && cmdBad.Error && !themeOk.Error && oceanNow);
             Shot("ui-zntch-setup.png");
             var faceBits = System.Windows.Media.Imaging.BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat((byte)200, 64).ToArray(), 16);
             var facePng = System.IO.Path.Combine(Store.Dir, "face-test.png");
