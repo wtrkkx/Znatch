@@ -133,7 +133,8 @@ public static class SubAgents
         """{"properties":{"agent":{"type":"string"},"task":{"type":"string"}},"required":["agent","task"]}""");
 
     public static readonly ToolDef CreateAgentTool = new("create_agent",
-        "Tworzy nowego agenta (plik Markdown, użytkownik go widzi i może zmienić): nazwa, co robi, instrukcje, narzędzia z listy. Wymaga zgody.",
+        "Tworzy nowego agenta (plik Markdown, użytkownik go widzi i może zmienić): krótka nazwa, co robi (jedno zdanie), jasne instrukcje, tylko potrzebne narzędzia z listy. " +
+        "Jeden na prośbę powstaje od razu; drugi, zastąpienie istniejącego, ryzykowne narzędzia albo tekst ze stron w rozmowie: aplikacja zapyta.",
         """{"properties":{"name":{"type":"string"},"description":{"type":"string"},"instructions":{"type":"string"},"tools":{"type":"array","items":{"type":"string"}},"model":{"type":"string"}},"required":["name","description","instructions","tools"]}""",
         Risk.Always);
 

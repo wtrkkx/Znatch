@@ -87,7 +87,7 @@ public partial class MainWindow
     }
 
     // a request you typed, and nothing in this chat came from a page, an MCP server or a sub-agent
-    static bool FromYouAlone(AgentRun run) => run.UserText.Length > 0 && !run.SawPage && !ZntchBrain.SawUntrusted;
+    internal static bool FromYouAlone(AgentRun run) => run.UserText.Length > 0 && !run.SawPage && !ZntchBrain.SawUntrusted;
 
     static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     static int Int(JsonElement e, string name, int fallback = 0) => e.TryGetProperty(name, out var v) && v.TryGetInt32(out var i) ? i : fallback;

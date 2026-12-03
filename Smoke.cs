@@ -696,6 +696,18 @@ public partial class MainWindow
             Check("your own agent is saved as Markdown and read back (model id kept)", ownBack is { Model: "claude-sonnet-5-5", MaxSteps: 9 } && ownBack.Tools.SequenceEqual(own.Tools) && Znatch.Agents.AgentDefs.IsOwn("tester-cen"));
             Znatch.Agents.AgentDefs.Delete("tester-cen");
             Check("and deleted", Znatch.Agents.AgentDefs.Find("tester-cen") == null);
+            // asked for something no agent does: it makes one at once (one per request, from your words only)
+            var mk = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "pilnuj mi cen kart graficznych" };
+            var made1 = await Znatch.Agents.ZntchBrain.CreateAgent(J("{\"name\":\"ceny-gpu\",\"description\":\"Pilnuje cen kart\",\"instructions\":\"Sprawdzaj ceny.\",\"tools\":[\"open_tab\",\"read_page\"]}"), mk);
+            var made2 = await Znatch.Agents.ZntchBrain.CreateAgent(J("{\"name\":\"drugi-agent\",\"description\":\"x\",\"instructions\":\"x\",\"tools\":[\"read_page\"]}"), mk);
+            var mkPage = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "zrób agenta z tej strony", SawPage = true };
+            var made3 = await Znatch.Agents.ZntchBrain.CreateAgent(J("{\"name\":\"ze-strony\",\"description\":\"x\",\"instructions\":\"x\",\"tools\":[\"read_page\"]}"), mkPage);
+            Check("no agent fits: it makes one at once; a second one, or one after page text, asks",
+                  !made1.Error && Znatch.Agents.AgentDefs.Find("ceny-gpu") != null && made2.Error && made3.Error
+                  && Znatch.Agents.AgentDefs.Find("drugi-agent") == null && Znatch.Agents.AgentDefs.Find("ze-strony") == null);
+            Znatch.Agents.AgentDefs.Delete("ceny-gpu");
+            var draft = Znatch.Agents.ZntchConfig.Draft("Codziennie sprawdza ceny RTX na x-kom i mówi, gdzie najtaniej.");
+            Check($"a description becomes a filled-in agent form ({draft.Name})", draft.Name == "codziennie-sprawdza" && draft.Tools.Contains("read_page") && draft.Role.Contains("x-kom"));
 
             S.AiEnabled = true; UpdateAgentButton(); await Task.Delay(300);
             var zRail = (List<RailItem>)RailList.ItemsSource;
@@ -1144,6 +1156,10 @@ public partial class MainWindow
             ShotOf(sw, "ui-settings-ai.png");
             sw.PageAi.ScrollToVerticalOffset(sw.AiAgents.TranslatePoint(new Point(), (UIElement)sw.PageAi.Content).Y - 40); await Task.Delay(400);
             ShotOf(sw, "ui-settings-agents.png");
+            Znatch.Agents.ZntchConfig.AddAgent?.Invoke(); await Task.Delay(500);
+            Check("\"Nowy agent\" asks what it should do, in your own words", sw.AiAgents.Content is FrameworkElement agentsCard
+                  && FindChild<TextBox>(agentsCard, b => System.Windows.Automation.AutomationProperties.GetName(b) == "Co ma robić ten agent") != null);
+            ShotOf(sw, "ui-settings-new-agent.png");
             sw.PageAi.ScrollToEnd(); await Task.Delay(400);
             ShotOf(sw, "ui-settings-perms.png");
             sw.PageAi.ScrollToTop();

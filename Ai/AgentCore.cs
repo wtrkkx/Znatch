@@ -24,6 +24,7 @@ public sealed class AgentRun(CancellationTokenSource stop)
     public bool ToldNoteSaved { get; set; } // that one "zapamiętaj" has saved its note: any further note this run asks
     public bool SawPage { get; set; } // a page, MCP or sub-agent result came in: what it saves from now on is asked about
     public int QuietNotes { get; set; } // notes saved without a question this run (capped)
+    public bool MadeAgent { get; set; } // it already made one agent on its own this request: another one asks
     public bool AllowAdvisor { get; init; } = true;
     public HashSet<string> Tools { get; init; } = []; // empty = all
     public HashSet<string> AllowedHosts { get; } = new(StringComparer.OrdinalIgnoreCase);

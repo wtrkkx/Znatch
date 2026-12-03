@@ -93,6 +93,14 @@ public static class ZntchBrain
     // the intro conversation is the one open (another chat, or a restart into a new one, ends it)
     public static bool Onboarding => Settings.Current.AgentOnboardingChat is { Length: > 0 } id && id == _chat.Id;
 
+    // "Nowy agent" with a description: ZntchAI designs it in the chat (name, tools, instructions)
+    public static async Task CreateAgentFrom(string description)
+    {
+        _main?.OpenZntchPanel();
+        await Send($"Stwórz nowego agenta (create_agent), który: {description}\n" +
+                   "Dobierz krótką nazwę, opis w jednym zdaniu, jasne instrukcje i tylko potrzebne narzędzia. Potem w dwóch zdaniach powiedz, co umie i jak go użyć.");
+    }
+
     public static void Add(string who, string text) => Add(new ChatLine(who, text));
 
     public static void Add(ChatLine line)
@@ -240,7 +248,9 @@ public static class ZntchBrain
             Nie znasz haseł ani ciasteczek i nie próbujesz ich zdobyć. Gdy trzeba się zalogować, poproś użytkownika (menedżer haseł sam wypełni dane).
             Kupno, płatność, wysłanie formularza, usuwanie i uruchamianie kodu: aplikacja i tak zapyta użytkownika; nie próbuj tego obchodzić.
             Przy trudnym, wieloetapowym zadaniu najpierw skonsultuj plan z narzędziem advisor (jeśli je masz); przy prostych krokach go nie wołaj.
-            Większe kawałki pracy zlecaj agentom (delegate). Gdy użytkownik chce nowego agenta do konkretnej roboty, użyj create_agent.
+            Większe kawałki pracy zlecaj agentom (delegate). Gdy użytkownik prosi o coś wieloetapowego albo powtarzalnego (zbieranie, porównywanie,
+            pilnowanie czegoś na wielu stronach), a żaden agent do tego nie pasuje, sam utwórz agenta (create_agent) z jasnymi instrukcjami
+            i wąskimi narzędziami, od razu zleć mu zadanie (delegate) i powiedz krótko, że powstał. Proste pytania rób sam, bez agentów.
             Kilka niezależnych zleceń możesz wysłać naraz (najwyżej 3 pracują równocześnie).
             Gdy użytkownik prosi, żeby coś w przeglądarce zrobić („włącz ciemny tryb tutaj”, „podziel z tamtą kartą”, „przypnij”, „zmień motyw na ocean”),
             zrób to sam narzędziami (browser_command, set_theme, split_view, pin_tab, group_tabs, switch_tab, switch_space), a potem powiedz krótko, co zrobiłeś.
@@ -310,8 +320,9 @@ public static class ZntchBrain
         finally { AskOne.Release(); }
     }
 
-    // "zrób mi agenta, który…": a new Markdown agent, after you've seen what it may do
-    static async Task<ToolResult> CreateAgent(JsonElement input, AgentRun run)
+    // a new Markdown agent. Made at once when it's the first this request, new (not replacing one), without risky tools
+    // and the chat holds only your words; otherwise you see what it may do first
+    internal static async Task<ToolResult> CreateAgent(JsonElement input, AgentRun run)
     {
         string Get(string n) => input.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         var name = Get("name").Trim();
@@ -322,7 +333,9 @@ public static class ZntchBrain
         var def = new AgentDef(name, Get("description"), model, tools, 15, Get("instructions"));
         var role = def.Role.Length > 1500 ? def.Role[..1500] + "…" : def.Role;
         var replaces = AgentDefs.Find(name) != null ? "\nZastąpi istniejącego agenta o tej nazwie." : "";
-        if (!await run.Ask($"Utworzyć agenta „{name}”?\n{def.Description}\nNarzędzia: {string.Join(", ", tools)}\nModel: {Models.Of(model).Label}\nInstrukcje:\n{role}{replaces}"))
+        bool quiet = replaces.Length == 0 && !run.MadeAgent && MainWindow.FromYouAlone(run) && !tools.Any(x => x is "run_js" or "schedule_task" or "cancel_task" or "click" or "type");
+        if (quiet) run.MadeAgent = true;
+        else if (!await run.Ask($"Utworzyć agenta „{name}”?\n{def.Description}\nNarzędzia: {string.Join(", ", tools)}\nModel: {Models.Of(model).Label}\nInstrukcje:\n{role}{replaces}"))
             return new ToolResult("Użytkownik nie pozwolił.", Error: true);
         AgentDefs.Save(def);
         return new ToolResult($"Agent „{name}” zapisany. Możesz mu zlecać zadania przez delegate.");
