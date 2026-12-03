@@ -706,6 +706,9 @@ public partial class MainWindow
                   !made1.Error && Znatch.Agents.AgentDefs.Find("ceny-gpu") != null && made2.Error && made3.Error
                   && Znatch.Agents.AgentDefs.Find("drugi-agent") == null && Znatch.Agents.AgentDefs.Find("ze-strony") == null);
             Znatch.Agents.AgentDefs.Delete("ceny-gpu");
+            var jobHosts = Znatch.Agents.ZntchBrain.JobHosts("Sprawdź stronę chaseout.pl/sklep i produkt https://www.chaseout.pl/produkt/chaos. Albo x-kom.pl, napisz mi@gmail.com").ToList();
+            Check($"a background job may open the sites it names, nothing else ({string.Join(", ", jobHosts)})",
+                  jobHosts.SequenceEqual(["chaseout.pl", "x-kom.pl"]));
             var draft = Znatch.Agents.ZntchConfig.Draft("Codziennie sprawdza ceny RTX na x-kom i mówi, gdzie najtaniej.");
             Check($"a description becomes a filled-in agent form ({draft.Name})", draft.Name == "codziennie-sprawdza" && draft.Tools.Contains("read_page") && draft.Role.Contains("x-kom"));
 

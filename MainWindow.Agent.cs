@@ -554,13 +554,24 @@ public partial class MainWindow
     // right-click → "Zapytaj ZntchAI o tę stronę / o zaznaczenie"
     internal void AskZntch(Tab t, string? selection) => OpenZntchPanel().SetAbout(t, selection);
 
-    void RunScheduled(Schedule.Job job)
+    bool _jobRunning;
+
+    // a job runs in the background, handed to its agent; the chat and a toast hear about it only when there's news
+    async void RunScheduled(Schedule.Job job)
     {
         ZntchBrain.Attach(this);
-        if (ZntchBrain.Running) return; // busy: the job isn't stamped, so it runs on a later tick
-        OpenZntchPanel(); // someone has to be able to answer its questions
+        if (_jobRunning) return; // one at a time: the job isn't stamped, so it runs on a later tick
+        _jobRunning = true;
         Schedule.Started(job.Id);
-        _ = ZntchBrain.Send(job.Prompt, job.Agent, typed: false); // a job's text isn't you typing now: its notes ask
+        try
+        {
+            if (await ZntchBrain.RunJob(job) is not { } news) return;
+            Schedule.Told(job.Id, news);
+            ZntchBrain.JobNews(job, news);
+            ShowToast("\uE7E7", $"{S.AgentName}: {(news.Length > 80 ? news[..80] + "…" : news)}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { } // a failed run tries again next interval
+        finally { _jobRunning = false; }
     }
 
     // the settings card (model, orb) tells the window to re-check what to show

@@ -93,6 +93,45 @@ public static class ZntchBrain
     // the intro conversation is the one open (another chat, or a restart into a new one, ends it)
     public static bool Onboarding => Settings.Current.AgentOnboardingChat is { Length: > 0 } id && id == _chat.Id;
 
+    // A scheduled job is an agent's work, done quietly in the background: nothing of it lands in the chat unless
+    // there's news. Nobody is watching to answer questions, so anything that would ask is a no; the sites written
+    // in the job itself (you approved the job with them) and your open tabs' sites are allowed.
+    public const string NoNews = "BEZ ZMIAN";
+
+    public static async Task<string?> RunJob(Schedule.Job job)
+    {
+        if (_main is not { } main || Secrets.Get(Secrets.ApiKey) is not { } key) return null;
+        var def = (job.Agent is { Length: > 0 } a ? AgentDefs.Find(a) : null) ?? AgentDefs.Find("obserwator") ?? AgentDefs.Find("badacz");
+        if (def == null) return null;
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        var parent = new AgentRun(stop)
+        {
+            Run = (n, i, r) => Mcp.IsMcp(n) ? Mcp.Call(n, i, r.Token) : main.RunAgentTool(n, i, r),
+            Ask = _ => Task.FromResult(false), AskTool = (_, _) => Task.FromResult(false),
+        };
+        foreach (var h in JobHosts(job.Prompt).Concat(main.AgentHosts())) parent.AllowedHosts.Add(h);
+        var task = $"{job.Prompt}\n\nTo zadanie powtarza się w tle co {job.EveryMinutes} min. Jeśli nie ma nic nowego (warunek niespełniony, bez zmian" +
+                   (job.LastNews is { Length: > 0 } last ? $", albo to ta sama wiadomość co ostatnio: „{last}”" : "") +
+                   $"), odpowiedz dokładnie: {NoNews}. W przeciwnym razie napisz krótko, co się zmieniło, z linkiem.";
+        var result = await SubAgents.Run(key, def, task, parent, r => Task.FromResult<Tab?>(main.NewAgentTab(def.Name, r)),
+                                         main.SleepAgentTabs, main.Unmark, (_, _, _) => Task.FromResult(false));
+        var text = result.Text.StartsWith($"[{def.Name}] ") ? result.Text[(def.Name.Length + 3)..].Trim() : result.Text.Trim();
+        return result.Error || text.Contains(NoNews, StringComparison.OrdinalIgnoreCase) || text.Length == 0 ? null : text;
+    }
+
+    // the sites a job names ("chaseout.pl/sklep", "https://x-kom.pl/…"): its agent may open them without asking
+    internal static IEnumerable<string> JobHosts(string prompt) =>
+        System.Text.RegularExpressions.Regex.Matches(prompt, @"(?<![\w@.-])(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/:\s,;)!?]|\.(?:\s|$)|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            .Select(m => m.Groups[1].Value.ToLowerInvariant()).Select(h => h.StartsWith("www.") ? h[4..] : h).Distinct();
+
+    // news from a job: one line in the chat, said by the assistant
+    public static void JobNews(Schedule.Job job, string news)
+    {
+        var what = job.Prompt.Length > 60 ? job.Prompt[..60] + "…" : job.Prompt;
+        Add(Name, $"**Zadanie w tle** ({what}):\n\n{news}");
+        SaveChat();
+    }
+
     // "Nowy agent" with a description: ZntchAI designs it in the chat (name, tools, instructions)
     public static async Task CreateAgentFrom(string description)
     {

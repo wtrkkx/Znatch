@@ -274,7 +274,8 @@ public static class Frontmatter
 // Scheduled requests: run by a timer only while Znatch is open; no background process of its own.
 public static class Schedule
 {
-    public sealed record Job(string Id, string Prompt, int EveryMinutes, DateTime Last, string? Agent = null);
+    // LastNews: what it last told you, so the same news isn't told again every run
+    public sealed record Job(string Id, string Prompt, int EveryMinutes, DateTime Last, string? Agent = null, string? LastNews = null);
 
     public static List<Job> Load() => Store.Load<List<Job>>("zadania.json", []);
     public static void Save(List<Job> jobs) => Store.Save("zadania.json", jobs);
@@ -300,6 +301,8 @@ public static class Schedule
 
     // stamped when it actually starts: a job that had to wait runs on a later tick, not an interval later
     public static void Started(string id) => Save([.. Load().Select(j => j.Id == id ? j with { Last = DateTime.Now } : j)]);
+
+    public static void Told(string id, string news) => Save([.. Load().Select(j => j.Id == id ? j with { LastNews = news } : j)]);
 }
 
 // A click is dangerous when it buys, pays, sends, deletes or submits a form: then the user is always asked.
