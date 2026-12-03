@@ -147,6 +147,7 @@ public static class Memory
     {
         Directory.CreateDirectory(Store.Dir);
         var now = append ? Read().TrimEnd() + "\n" + text.Trim() + "\n" : text.Trim() + "\n";
+        // shortcut: past 20 000 characters the oldest lines (first topics, headings too) drop off; a smarter trim per topic if memory grows that big
         if (now.Length > 20_000) now = now[^20_000..]; // stays small: it goes into every conversation
         File.WriteAllText(Path, now);
     }

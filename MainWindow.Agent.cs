@@ -351,14 +351,14 @@ public partial class MainWindow
                 if (newName.Length > 30) newName = newName[..30];
                 if (style.Length > 600) style = style[..600];
                 // how it behaves comes back in every conversation: said by you in your first chat goes in at once, anything else asks
-                if (style.Length > 0 && !(s.AgentOnboarding && FromYouAlone(run)) && !await run.Ask($"Zapisać, jak mam się zachowywać?\n\n{style}"))
+                if (style.Length > 0 && !(ZntchBrain.Onboarding && FromYouAlone(run)) && !await run.Ask($"Zapisać, jak mam się zachowywać?\n\n{style}"))
                     return Err("Użytkownik nie pozwolił.");
                 if (newName.Length > 0 && newName != s.AgentName)
                 {
                     s.AgentName = newName;
                     if (!s.AgentPictureOwn) AgentFace.FromName(newName); // a face right away; set_avatar can draw a better one
                 }
-                if (style.Length > 0) { s.AgentStyle = style; s.AgentOnboarding = false; }
+                if (style.Length > 0) { s.AgentStyle = style; s.AgentOnboardingChat = ""; }
                 s.Save();
                 ZntchBrain.ForgetLoop(); // the next message starts with the new name and style
                 Agents.ZntchChat.Instance?.RefreshHead();

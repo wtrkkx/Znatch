@@ -114,7 +114,7 @@ public sealed class Settings
     public bool AiEnabled { get; set; }
     public string AgentName { get; set; } = "ZntchAI";
     public bool AgentIntroduced { get; set; } // its first conversation (it introduces itself) has been started: never again
-    public bool AgentOnboarding { get; set; } // that first conversation is still on: it is getting to know you
+    public string AgentOnboardingChat { get; set; } = ""; // the id of that first conversation: while it's the one open, it is getting to know you
     public string AgentStyle { get; set; } = ""; // how you want it to talk (your words, tone only)
     public bool AgentHasPicture { get; set; } // agent-avatar.png in the data folder; otherwise the Z mark
     public bool AgentPictureOwn { get; set; } // you chose that picture yourself: it doesn't redraw it without asking
