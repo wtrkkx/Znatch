@@ -54,7 +54,12 @@ public partial class MainWindow
         new("set_theme", "Zmienia motyw Znatcha (nazwa albo klucz motywu; „system” = jak w Windows).", """{"properties":{"theme":{"type":"string"}},"required":["theme"]}"""),
         // memory and skills
         new("read_memory", "Czyta pamięć (plik Markdown, który użytkownik widzi i może edytować).", """{"properties":{}}"""),
-        new("write_memory", "Zapisuje do pamięci krótką notatkę (append) albo całość (replace). Nigdy haseł ani danych kart.", """{"properties":{"text":{"type":"string"},"mode":{"type":"string","enum":["append","replace"]}},"required":["text"]}"""),
+        new("write_memory", "Zapisuje do pamięci krótką notatkę pod tematem (append; topic np. O mnie, Preferencje, Praca i nauka, Zainteresowania, Sprzęt, Ludzie, Plany) albo całość (replace). Nigdy haseł ani danych kart.",
+            """{"properties":{"text":{"type":"string"},"topic":{"type":"string"},"mode":{"type":"string","enum":["append","replace"]}},"required":["text"]}"""),
+        new("set_identity", "Ustawia Twoje imię (name, do 30 znaków) i/lub to, jak masz się zachowywać (style: krótkie instrukcje od użytkownika, do 600 znaków).",
+            """{"properties":{"name":{"type":"string"},"style":{"type":"string"}}}"""),
+        new("set_avatar", "Rysuje Twoje zdjęcie profilowe: koło z gradientem z dwóch kolorów (#rrggbb) i symbol jako ścieżka SVG (atrybut d) w polu 0–100 × 0–100, wypełniona kolorem ink. Proste kształty: M, L, H, V, C, Q, A, Z.",
+            """{"properties":{"colors":{"type":"array","items":{"type":"string"}},"path":{"type":"string"},"ink":{"type":"string"}},"required":["colors","path"]}"""),
         new("run_skill", "Wczytuje instrukcje umiejętności o tej nazwie; potem wykonaj je.", """{"properties":{"name":{"type":"string"}},"required":["name"]}"""),
         new("schedule_task", "Powtarza polecenie co N minut (min. 15), gdy Znatch jest otwarty. Wymaga zgody.", """{"properties":{"prompt":{"type":"string"},"every_minutes":{"type":"integer"},"agent":{"type":"string"}},"required":["prompt","every_minutes"]}""", Risk.Always),
         new("list_tasks", "Zaplanowane polecenia.", """{"properties":{}}"""),
@@ -80,6 +85,9 @@ public partial class MainWindow
         run.Opened.Add(t);
         return t;
     }
+
+    // a request you typed, and nothing in this chat came from a page, an MCP server or a sub-agent
+    static bool FromYouAlone(AgentRun run) => run.UserText.Length > 0 && !run.SawPage && !ZntchBrain.SawUntrusted;
 
     static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     static int Int(JsonElement e, string name, int fallback = 0) => e.TryGetProperty(name, out var v) && v.TryGetInt32(out var i) ? i : fallback;
@@ -334,6 +342,46 @@ public partial class MainWindow
                 return Ok(string.Join("\n", _downloads.TakeLast(20).Select(d => $"{d.At:HH:mm} {System.IO.Path.GetFileName(d.File)} | {d.Url}")) is { Length: > 0 } dl ? dl : "(nic nie pobrano w tej sesji)");
             case "read_memory":
                 return Ok(Memory.Read() is { Length: > 0 } m ? m : "(pamięć jest pusta)");
+            case "set_identity":
+            {
+                var s = Settings.Current;
+                var newName = Str(input, "name").Replace("\n", " ").Trim();
+                var style = Str(input, "style").Trim();
+                if (newName.Length == 0 && style.Length == 0) return Err("Podaj name albo style.");
+                if (newName.Length > 30) newName = newName[..30];
+                if (style.Length > 600) style = style[..600];
+                // how it behaves comes back in every conversation: said by you in your first chat goes in at once, anything else asks
+                if (style.Length > 0 && !(s.AgentOnboarding && FromYouAlone(run)) && !await run.Ask($"Zapisać, jak mam się zachowywać?\n\n{style}"))
+                    return Err("Użytkownik nie pozwolił.");
+                if (newName.Length > 0 && newName != s.AgentName)
+                {
+                    s.AgentName = newName;
+                    if (!s.AgentPictureOwn) AgentFace.FromName(newName); // a face right away; set_avatar can draw a better one
+                }
+                if (style.Length > 0) { s.AgentStyle = style; s.AgentOnboarding = false; }
+                s.Save();
+                ZntchBrain.ForgetLoop(); // the next message starts with the new name and style
+                Agents.ZntchChat.Instance?.RefreshHead();
+                return Ok($"Zapisano{(newName.Length > 0 ? $" imię {s.AgentName}" : "")}{(style.Length > 0 ? " i sposób bycia" : "")}.");
+            }
+            case "set_avatar":
+            {
+                var s = Settings.Current;
+                var colors = input.TryGetProperty("colors", out var cs) && cs.ValueKind == JsonValueKind.Array ? cs.EnumerateArray().Select(c => App.ParseColor(c.GetString() ?? "")).ToList() : [];
+                if (colors.Count < 1 || colors.Any(c => c == null)) return Err("Podaj 1–2 kolory #rrggbb.");
+                var path = Str(input, "path");
+                if (path.Length is 0 or > 3000) return Err("Ścieżka SVG (d) ma mieć od 1 do 3000 znaków.");
+                System.Windows.Media.Geometry symbol;
+                try { symbol = System.Windows.Media.Geometry.Parse(path); }
+                catch (Exception ex) when (ex is FormatException or InvalidOperationException) { return Err("Tej ścieżki nie da się narysować (" + ex.Message + "). Użyj prostych poleceń M, L, H, V, C, Q, A, Z i liczb oddzielonych spacjami."); }
+                if (s.AgentPictureOwn && !await run.Ask("Zastąpić Twoje zdjęcie profilowe asystenta nowym, które sam narysuje?")) return Err("Użytkownik zostawia swoje zdjęcie.");
+                var ink = App.ParseColor(Str(input, "ink")) ?? System.Windows.Media.Colors.White;
+                if (!AgentFace.Save(AgentFace.Draw(colors[0]!.Value, colors[^1]!.Value, symbol, ink, null))) return Err("Nie udało się zapisać obrazka.");
+                s.AgentPictureOwn = false;
+                s.Save();
+                Agents.ZntchChat.Instance?.RefreshHead();
+                return Ok("Nowe zdjęcie profilowe jest w czacie.");
+            }
             case "write_memory":
             {
                 // what goes into memory comes back in every conversation: you see it first
@@ -342,11 +390,16 @@ public partial class MainWindow
                 // ...unless you just told it to remember something: then a new note goes in at once (replacing all still asks)
                 if (note.Trim().Length == 0) return Err("Pusta notatka.");
                 // one short note per request: a page read along the way can't slip in more without a question
-                bool told = !replace && !run.ToldNoteSaved && note.Length <= 300 && !note.Trim().Contains('\n') && Memory.UserAsked(run.UserText);
-                if (!told && !await run.Ask((replace ? "Zastąpić całą pamięć tym tekstem?\n\n" : "Zapisać w pamięci?\n\n") + (note.Length > 1500 ? note[..1500] + "…" : note)))
+                bool shortNote = note.Length <= 300 && !note.Trim().Contains('\n');
+                bool told = !replace && !run.ToldNoteSaved && shortNote && Memory.UserAsked(run.UserText);
+                // from your own words alone (no page, MCP or sub-agent text in this chat), short notes go in without a question, up to 10 a request
+                bool quiet = !told && !replace && shortNote && FromYouAlone(run) && run.QuietNotes < 10;
+                var topic = Str(input, "topic");
+                if (!told && !quiet && !await run.Ask((replace ? "Zastąpić całą pamięć tym tekstem?\n\n" : $"Zapisać w pamięci{(topic.Length > 0 ? $" ({topic})" : "")}?\n\n") + (note.Length > 1500 ? note[..1500] + "…" : note)))
                     return Err("Użytkownik nie pozwolił.");
-                Memory.Write(note, !replace);
+                if (replace) Memory.Write(note, append: false); else Memory.Add(note, topic);
                 if (told) run.ToldNoteSaved = true;
+                if (quiet) run.QuietNotes++;
                 Agents.ZntchConfig.RefreshMemory?.Invoke();
                 return Ok("Zapisano w pamięci.");
             }

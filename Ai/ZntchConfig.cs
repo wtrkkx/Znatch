@@ -13,7 +13,7 @@ public static class ZntchConfig
         ("Karty", ["list_tabs", "open_tab", "close_tab", "switch_tab", "group_tabs", "split_view", "pin_tab"]),
         ("Strona", ["read_page", "screenshot", "click", "type", "scroll", "wait_for", "run_js"]),
         ("Przeglądarka", ["search_history", "list_bookmarks", "add_bookmark", "list_spaces", "switch_space", "list_downloads", "browser_command", "set_theme"]),
-        ("Pamięć, umiejętności, zadania", ["read_memory", "write_memory", "run_skill", "schedule_task", "list_tasks", "cancel_task"]),
+        ("Pamięć, umiejętności, zadania", ["read_memory", "write_memory", "set_identity", "set_avatar", "run_skill", "schedule_task", "list_tasks", "cancel_task"]),
         ("Agenci i rozmowa", ["delegate", "create_agent", "ask_user"]),
     ];
 
@@ -24,7 +24,8 @@ public static class ZntchConfig
         ["click"] = "kupno, płatność, formularze, usuwanie zawsze pytają",
         ["type"] = "wysłanie zawsze pyta; hasła i karty nigdy",
         ["run_js"] = "zawsze pyta",
-        ["write_memory"] = "pyta, chyba że sam kazałeś zapamiętać",
+        ["write_memory"] = "z Twoich słów zapisuje sam; po stronie albo MCP pyta",
+        ["set_identity"] = "sposób bycia poza pierwszą rozmową: pyta",
         ["schedule_task"] = "zawsze pyta",
         ["cancel_task"] = "zawsze pyta",
         ["create_agent"] = "zawsze pyta",
@@ -41,7 +42,7 @@ public static class ZntchConfig
         ["search_history"] = "Szukanie w historii", ["list_bookmarks"] = "Zakładki", ["add_bookmark"] = "Dodawanie zakładek",
         ["list_spaces"] = "Przestrzenie", ["switch_space"] = "Zmiana przestrzeni", ["list_downloads"] = "Pobrane pliki",
         ["browser_command"] = "Polecenia przeglądarki", ["set_theme"] = "Zmiana motywu",
-        ["read_memory"] = "Czytanie pamięci", ["write_memory"] = "Zapis w pamięci", ["run_skill"] = "Umiejętności",
+        ["read_memory"] = "Czytanie pamięci", ["write_memory"] = "Zapis w pamięci", ["set_identity"] = "Imię i sposób bycia", ["set_avatar"] = "Zdjęcie profilowe", ["run_skill"] = "Umiejętności",
         ["schedule_task"] = "Planowanie zadań", ["list_tasks"] = "Zaplanowane zadania", ["cancel_task"] = "Usuwanie zadań",
         ["delegate"] = "Zlecanie agentom", ["create_agent"] = "Tworzenie agentów", ["ask_user"] = "Pytanie Ciebie",
     };
@@ -81,14 +82,14 @@ public static class ZntchConfig
         void Refresh()
         {
             host.Children.Clear();
-            host.Children.Add(Muted("Notatki, które ZntchAI pamięta w każdej rozmowie. Napisz mu „zapamiętaj, że…”, a zapisze od razu; " +
-                                    "sam z siebie zapisuje tylko za Twoją zgodą. Nigdy hasła ani karty."));
-            var notes = Memory.Notes();
-            if (notes.Count == 0) host.Children.Add(Muted("Na razie pusto. „+” w prawym górnym rogu → Notatka w pamięci.", 11.5));
+            host.Children.Add(Muted("Drzewko tego, co ZntchAI o Tobie wie, w tematach; wraca w każdej rozmowie. To, co mówisz mu sam, zapisuje od razu; " +
+                                    "gdy w rozmowie czytał strony, najpierw pyta. Nigdy hasła ani karty."));
+            var tree = Memory.Tree();
+            if (tree.Count == 0) host.Children.Add(Muted("Na razie pusto. „+” w prawym górnym rogu → Notatka w pamięci.", 11.5));
             var list = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-            foreach (var n in notes) list.Children.Add(NoteRow(n));
+            foreach (var (topic, notes) in tree) list.Children.Add(Branch(topic, notes));
             host.Children.Add(list);
-            if (notes.Count > 0)
+            if (tree.Count > 0)
             {
                 var open = ChatRender.Pill("Otwórz jako plik", "Cała pamięć w Notatniku (plik Markdown)", () =>
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{Memory.Path}\"") { UseShellExecute = false }));
@@ -99,6 +100,35 @@ public static class ZntchConfig
                 });
                 host.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), Children = { open, clear } });
             }
+        }
+        // a topic: its name and count; click folds its notes, which hang from a thin line like a tree's branch
+        FrameworkElement Branch(string topic, List<string> notes)
+        {
+            var icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+            var chevron = new TextBlock { Text = "", FontFamily = icons, FontSize = 10, Width = 16, VerticalAlignment = VerticalAlignment.Center };
+            var folder = new TextBlock { Text = "", FontFamily = icons, FontSize = 14, Margin = new Thickness(2, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = topic, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var count = new TextBlock { Text = $"  {notes.Count}", FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+            chevron.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
+            folder.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");
+            name.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+            count.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
+            var head = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(6, 6, 6, 6), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand,
+                                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { chevron, folder, name, count } } };
+            head.MouseEnter += (_, _) => head.SetResourceReference(Border.BackgroundProperty, "ZHover");
+            head.MouseLeave += (_, _) => head.Background = Brushes.Transparent;
+            var leaves = new StackPanel();
+            foreach (var n in notes) leaves.Children.Add(NoteRow(n));
+            var branch = new Border { BorderThickness = new Thickness(1.5, 0, 0, 0), Margin = new Thickness(13, 0, 0, 4), Padding = new Thickness(6, 0, 0, 0), Child = leaves };
+            branch.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
+            head.MouseLeftButtonUp += (_, _) =>
+            {
+                bool open = branch.Visibility != Visibility.Visible;
+                branch.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                chevron.Text = open ? "" : "";
+            };
+            System.Windows.Automation.AutomationProperties.SetName(head, $"{topic}: {notes.Count} notatek");
+            return new StackPanel { Tag = "topic", Children = { head, branch } };
         }
         FrameworkElement NoteRow(string note)
         {

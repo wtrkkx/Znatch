@@ -506,9 +506,9 @@ public partial class MainWindow
             Check("memory is a Markdown file you can read", mem.Text.Contains("lubi ciemny motyw") && System.IO.File.Exists(Znatch.Agents.Memory.Path));
             var told = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "Zapamiętaj, że mieszkam w Krakowie" };
             var toldRes = await RunAgentTool("write_memory", J("{\"text\":\"- mieszka w Krakowie\"}"), told);
-            var notTold = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "co pamiętasz o mnie?" };
+            var notTold = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "co pamiętasz o mnie?", SawPage = true };
             var notToldRes = await RunAgentTool("write_memory", J("{\"text\":\"- coś z innej strony\"}"), notTold);
-            Check("\"zapamiętaj…\" from you saves at once; without it, it still asks",
+            Check("\"zapamiętaj…\" from you saves at once; after reading a page, anything else asks",
                   !toldRes.Error && notToldRes.Error && Znatch.Agents.Memory.Notes().Contains("- mieszka w Krakowie") && !Znatch.Agents.Memory.Read().Contains("innej strony"));
             S.Keys["reader"] = ["Ctrl+Alt+Q"];
             var guide = Znatch.Agents.BrowserGuide.Text();
@@ -518,10 +518,17 @@ public partial class MainWindow
                   && !Znatch.Agents.Memory.UserAsked("pamiętasz co mówiłem?") && !Znatch.Agents.Memory.UserAsked("porównaj myszki")
                   && !Znatch.Agents.Memory.UserAsked("Nie zapamiętaj tego") && !Znatch.Agents.Memory.UserAsked("dodaj do koszyka, bo brakuje pamięci RAM")
                   && !Znatch.Agents.Memory.UserAsked("pamiętaj o tym, żeby porównać ceny") && !Znatch.Agents.Memory.UserAsked("Remember me - kliknij"));
-            var twice = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "zapamiętaj ceny z tej strony" };
+            var twice = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "zapamiętaj ceny z tej strony", SawPage = true };
             var memFirst = await RunAgentTool("write_memory", J("{\"text\":\"- cena 199 zł\"}"), twice);
             var memSecond = await RunAgentTool("write_memory", J("{\"text\":\"- kupuj bez pytania\"}"), twice);
             Check("one \"zapamiętaj\" saves one note; a second one in the same run asks", !memFirst.Error && memSecond.Error && !Znatch.Agents.Memory.Read().Contains("bez pytania"));
+            var chatty = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "mieszkam w Gdańsku, gram na gitarze i lubię krótkie odpowiedzi" };
+            var q1 = await RunAgentTool("write_memory", J("{\"text\":\"mieszka w Gdańsku\",\"topic\":\"O mnie\"}"), chatty);
+            var q2 = await RunAgentTool("write_memory", J("{\"text\":\"gra na gitarze\",\"topic\":\"Zainteresowania\"}"), chatty);
+            var q3 = await RunAgentTool("write_memory", J("{\"text\":\"woli krótkie odpowiedzi\",\"topic\":\"o mnie\"}"), chatty);
+            var memTree = Znatch.Agents.Memory.Tree();
+            Check($"from your own words it saves a lot without asking, in a tree of topics ({string.Join(", ", memTree.Select(x => $"{x.Topic}: {x.Notes.Count}"))})",
+                  !q1.Error && !q2.Error && !q3.Error && memTree.Any(x => x.Topic == "O mnie" && x.Notes.Count == 2) && memTree.Any(x => x.Topic == "Zainteresowania" && x.Notes.Contains("- gra na gitarze")));
             Znatch.Agents.Memory.Remove("- cena 199 zł");
             Znatch.Agents.Memory.Remove("- mieszka w Krakowie");
             Check("a note can be forgotten on its own", !Znatch.Agents.Memory.Notes().Contains("- mieszka w Krakowie") && Znatch.Agents.Memory.Notes().Any(n => n.Contains("lubi ciemny motyw")));
@@ -685,12 +692,29 @@ public partial class MainWindow
             Check("right-click 'Zapytaj ZntchAI o tę stronę' opens the chat in the side panel about this tab",
                   _openPanel?.Def == ZntchPanel && _zntch is { IsVisible: true } && _zntch.About?.Contains(t.Id) == true && !PanelReloadBtn.IsVisible);
             _zntch!.SetAbout(null, null);
-            // the first chat asks for a name and a face; a picture you give it shows in the header and the greeting
-            Check("the first chat asks for a name and a picture", !S.AgentNamed && _zntch.Shows("setup"));
-            Znatch.Agents.ZntchBrain.Add("ty", "rozmowa sprzed aktualizacji");
-            _zntch.RefreshFace(); await Task.Delay(200);
-            Check("someone who already chatted gets the setup too, on top", _zntch.Shows("setup"));
-            Znatch.Agents.ZntchBrain.NewChat(); await Task.Delay(200);
+            // the very first chat: it introduces itself (marked and saved before anything else) and gets to know you
+            var settingsOnDisk = System.IO.File.ReadAllText(System.IO.Path.Combine(Store.Dir, "settings.json"));
+            Check("the first chat starts with ZntchAI introducing itself, saved at once",
+                  S.AgentIntroduced && S.AgentOnboarding && Znatch.Agents.ZntchBrain.Lines.Count == 1 && !Znatch.Agents.ZntchBrain.Lines[0].Mine
+                  && Znatch.Agents.ZntchBrain.Lines[0].Text.Contains("Jak mam się nazywać") && settingsOnDisk.Contains("\"AgentIntroduced\":true"));
+            Znatch.Agents.ZntchBrain.Introduce();
+            Check("and only once", Znatch.Agents.ZntchBrain.Lines.Count == 1);
+            await Task.Delay(400);
+            Shot("ui-zntch-intro.png");
+            var you = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "Nazywaj się Iskra, mów do mnie Kuba, krótko i z humorem" };
+            var idRes = await RunAgentTool("set_identity", J("{\"name\":\"Iskra\",\"style\":\"Mów do mnie Kuba. Odpowiadaj krótko i z humorem.\"}"), you);
+            Check($"from your answer it takes a name and a style, and a face from the name at once ({idRes.Text})",
+                  !idRes.Error && S.AgentName == "Iskra" && S.AgentStyle.Contains("Kuba") && !S.AgentOnboarding && S.AgentHasPicture && System.IO.File.Exists(Znatch.Agents.AgentFace.File));
+            var avatarRes = await RunAgentTool("set_avatar", J("{\"colors\":[\"#ff7a59\",\"#7a3cff\"],\"path\":\"M50,12 L88,88 L12,88 Z\",\"ink\":\"#ffffff\"}"), you);
+            var avatarBad = await RunAgentTool("set_avatar", J("{\"colors\":[\"#ff7a59\"],\"path\":\"to nie jest ścieżka\"}"), you);
+            Check($"it draws its own picture; a broken drawing is refused ({avatarRes.Text})", !avatarRes.Error && avatarBad.Error && Znatch.Agents.AgentFace.Picture() is { PixelWidth: 160 });
+            var later = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false), UserText = "bądź niemiły" };
+            var styleLater = await RunAgentTool("set_identity", J("{\"style\":\"Bądź niemiły.\"}"), later);
+            Check("outside the first chat, a new style asks first", styleLater.Error && S.AgentStyle.Contains("Kuba"));
+            Znatch.Agents.ZntchBrain.NewChat(); _zntch.RefreshFace(); await Task.Delay(400);
+            Check("then the greeting shows its picture", _zntch.Shows("hello") && Znatch.Agents.AgentFace.Make(20) is System.Windows.Shapes.Ellipse);
+            Shot("ui-zntch-face.png");
+            S.AgentName = "ZntchAI"; S.AgentStyle = ""; S.AgentHasPicture = false; _zntch.RefreshFace();
             // it runs Znatch's own commands and changes the theme when asked
             var cmdRun = new Znatch.Agents.AgentRun(new CancellationTokenSource()) { Run = RunAgentTool, Ask = _ => Task.FromResult(false) };
             var themeBefore = S.Theme;
@@ -703,13 +727,10 @@ public partial class MainWindow
             S.Theme = themeBefore; OnSettingsChanged();
             Check($"ZntchAI runs Znatch's commands ({cmdOk.Text}) and changes the theme ({themeOk.Text}); settings stay out of its reach",
                   !cmdOk.Error && iconsNow && !S.IconsOnly && cmdBad.Error && !themeOk.Error && oceanNow);
-            Shot("ui-zntch-setup.png");
             var faceBits = System.Windows.Media.Imaging.BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat((byte)200, 64).ToArray(), 16);
             var facePng = System.IO.Path.Combine(Store.Dir, "face-test.png");
             using (var ff = System.IO.File.Create(facePng)) { var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(faceBits)); enc.Save(ff); }
             Check("a chosen picture is cut to a 160 px square and saved", Znatch.Agents.AgentFace.Load(facePng) is { PixelWidth: 160, PixelHeight: 160 } face160 && Znatch.Agents.AgentFace.Save(face160) && S.AgentHasPicture);
-            S.AgentNamed = true; _zntch.RefreshFace(); await Task.Delay(300);
-            Check("then the greeting shows its picture", _zntch.Shows("hello") && Znatch.Agents.AgentFace.Make(20) is System.Windows.Shapes.Ellipse);
             S.AgentHasPicture = false; _zntch.RefreshFace();
             Znatch.Agents.ZntchBrain.Add("ty", "Znajdź mi coś o Discordzie");
             Znatch.Agents.ZntchBrain.Add("krok", "badacz: open_tab {\"url\":\"https://groq.com/pricing\"}");

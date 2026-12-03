@@ -165,6 +165,7 @@ public sealed class ZntchChat : Border, IAskSurface
         ZntchBrain.Surfaces.Insert(0, this);
         ZntchBrain.Preview = ShowPreview;
         foreach (var v in SubAgents.Active) v.PropertyChanged += OnAgentProp;
+        ZntchBrain.Introduce(); // the very first time: a new conversation where it introduces itself (once, ever)
         Render();
         OnChanged();
         RenderAgents();
@@ -506,9 +507,7 @@ public sealed class ZntchChat : Border, IAskSurface
         _live?.Finish(DateTime.Now); // the old block stops its clock and its Z
         _live = null;
         _list.Children.Clear();
-        // not named yet (a new install, or an update for someone who already chatted): the setup comes first, whatever is below
-        if (!Settings.Current.AgentNamed) _list.Children.Add(Setup());
-        else if (ZntchBrain.Lines.Count == 0) _list.Children.Add(Welcome());
+        if (ZntchBrain.Lines.Count == 0) _list.Children.Add(Welcome());
         var lines = ZntchBrain.Lines.ToList();
         int lastMine = lines.FindLastIndex(x => x.Mine);
         ThinkingBlock? block = null;
@@ -527,7 +526,7 @@ public sealed class ZntchChat : Border, IAskSurface
         }
         if (ZntchBrain.Running) StartLive();
         _about.Background = ChatRender.Glass();
-        if (Settings.Current.AgentNamed) _scroll.ScrollToEnd(); else _scroll.ScrollToTop(); // the setup card sits on top: keep it in view
+        _scroll.ScrollToEnd();
     }
 
     // "Myślę…" right away, before the first step
@@ -545,53 +544,18 @@ public sealed class ZntchChat : Border, IAskSurface
     // a new name or picture: the header and the greeting show it at once
     internal void RefreshFace()
     {
+        RefreshHead();
+        Render();
+    }
+
+    // only the header: safe while a request is running (the conversation below stays as it is)
+    internal void RefreshHead()
+    {
         int at = _head.Children.IndexOf(_logo);
         _head.Children.Remove(_logo);
         _logo = Face20();
         _head.Children.Insert(Math.Max(0, at), _logo);
         _main.RetitleZntch();
-        Render();
-    }
-
-    // the very first chat: give it a name and a face (both stay editable in Settings → ZntchAI)
-    FrameworkElement Setup()
-    {
-        var s = Settings.Current;
-        System.Windows.Media.Imaging.BitmapSource? picked = AgentFace.Picture();
-        var face = new ContentControl { Content = AgentFace.Make(72, picked), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 18, 0, 12), Cursor = Cursors.Hand, ToolTip = "Wybierz zdjęcie" };
-        var title = new TextBlock { Text = "Poznajmy się", FontFamily = ChatRender.Display, FontSize = 24, FontWeight = FontWeights.Light };
-        var sub = new TextBlock { Text = "Jak mam się nazywać? Możesz też dać mi zdjęcie profilowe.", TextWrapping = TextWrapping.Wrap, Opacity = 0.65, Margin = new Thickness(0, 6, 0, 12), FontSize = 13 };
-        foreach (var t in new[] { title, sub }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
-        var name = new TextBox { Text = s.AgentName, MaxLength = 30, Margin = new Thickness(0, 0, 0, 10) };
-        System.Windows.Automation.AutomationProperties.SetName(name, "Imię asystenta");
-        void Pick()
-        {
-            if (AgentFace.Pick(Window.GetWindow(this)) is not { } path) return;
-            if (AgentFace.Load(path) is { } img) { picked = img; face.Content = AgentFace.Make(72, img); }
-        }
-        face.MouseLeftButtonUp += (_, _) => Pick();
-        void Done(bool keep)
-        {
-            if (keep)
-            {
-                s.AgentName = name.Text.Trim() is { Length: > 0 } n ? n : "ZntchAI";
-                if (picked != null && picked != AgentFace.Picture()) AgentFace.Save(picked);
-            }
-            s.AgentNamed = true;
-            s.Save();
-            RefreshFace();
-        }
-        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Done(true); } };
-        var buttons = new WrapPanel();
-        foreach (var b in new[] { ChatRender.Pill("Wybierz zdjęcie", "PNG, JPG albo WebP", Pick), ChatRender.Pill("Gotowe", "Zapisz imię i zdjęcie", () => Done(true)), ChatRender.Pill("Pomiń", "Zostaw ZntchAI i logo Z", () => Done(false)) })
-        {
-            b.Margin = new Thickness(0, 0, 6, 6);
-            buttons.Children.Add(b);
-        }
-        var panel = new StackPanel { Tag = "setup", Children = { face, title, sub, name, buttons } };
-        Motion.Enter(panel);
-        Dispatcher.InvokeAsync(() => { name.Focus(); name.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
-        return panel;
     }
 
     // an empty conversation: the logo, who it is, three things to start with
@@ -769,19 +733,24 @@ public sealed class ZntchChat : Border, IAskSurface
         m.IsOpen = true;
     }
 
+    // the memory tree in a card under the button (the same one as in Settings → ZntchAI → Pamięć)
     static void ShowMemory(FrameworkElement at)
     {
-        var m = new ContextMenu { PlacementTarget = at };
-        var open = new MenuItem { Header = "Otwórz i edytuj (Notatnik)" };
-        open.Click += (_, _) =>
+        var title = new TextBlock { Text = "Pamięć", FontFamily = ChatRender.Display, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, 0, 0, 8) };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        var body = new StackPanel { Children = { title, ZntchConfig.MemoryCard() } };
+        var card = new Border
         {
-            if (!System.IO.File.Exists(Memory.Path)) Memory.Write("# Pamięć ZntchAI\n", append: false);
-            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{Memory.Path}\"") { UseShellExecute = false });
+            Width = 360, CornerRadius = new CornerRadius(16), Padding = new Thickness(12), Margin = new Thickness(8, 4, 8, 14), BorderThickness = new Thickness(1),
+            Child = new ScrollViewer { Content = body, MaxHeight = 480, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = 0.35 },
         };
-        var clear = new MenuItem { Header = "Usuń pamięć" };
-        clear.Click += (_, _) => { Memory.Clear(); ZntchBrain.ForgetLoop(); };
-        m.Items.Add(open);
-        m.Items.Add(clear);
-        m.IsOpen = true;
+        card.SetResourceReference(BackgroundProperty, "ZSurface");
+        card.SetResourceReference(BorderBrushProperty, "ZEdge");
+        new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, AllowsTransparency = true, StaysOpen = false,
+            PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade, Child = card, IsOpen = true,
+        };
     }
 }

@@ -318,6 +318,11 @@
                                         <ContentControl x:Name="AgentFaceBox" HorizontalAlignment="Left" Focusable="False" />
                                     </DockPanel>
                                     <DockPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Jak się zachowuje" Width="110" VerticalAlignment="Top" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                        <TextBox x:Name="AgentStyleBox" LostFocus="OnAiChanged" MaxLength="600" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54"
+                                                 ToolTip="Np. Mów do mnie Kuba. Odpowiadaj krótko i luźno, z humorem." AutomationProperties.Name="Jak asystent ma się zachowywać" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,8,0,0">
                                         <TextBlock Text="Klucz API" Width="110" VerticalAlignment="Center" />
                                         <Button DockPanel.Dock="Right" Content="Usuń" Style="{StaticResource Btn}" Click="OnDeleteKey" Margin="6,0,0,0" />
                                         <Button DockPanel.Dock="Right" Content="Zapisz" Style="{StaticResource Btn}" Click="OnSaveKey" Margin="6,0,0,0" />

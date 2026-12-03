@@ -113,8 +113,11 @@ public sealed class Settings
     // the assistant (off by default: with it off, none of its code loads); its key is in Credential Manager
     public bool AiEnabled { get; set; }
     public string AgentName { get; set; } = "ZntchAI";
-    public bool AgentNamed { get; set; } // the first chat asked for a name and a picture (or you skipped it)
+    public bool AgentIntroduced { get; set; } // its first conversation (it introduces itself) has been started: never again
+    public bool AgentOnboarding { get; set; } // that first conversation is still on: it is getting to know you
+    public string AgentStyle { get; set; } = ""; // how you want it to talk (your words, tone only)
     public bool AgentHasPicture { get; set; } // agent-avatar.png in the data folder; otherwise the Z mark
+    public bool AgentPictureOwn { get; set; } // you chose that picture yourself: it doesn't redraw it without asking
     public string AgentModel { get; set; } = "claude-haiku-5-5"; // the model doing the steps
     public string AgentPlanner { get; set; } = "claude-opus-5-5"; // advisor for planning; "" = none
     public Dictionary<string, string> ToolPermissions { get; set; } = []; // tool → allow | ask | deny (missing: allow; MCP tools: ask)

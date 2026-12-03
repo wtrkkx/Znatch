@@ -22,6 +22,8 @@ public sealed class AgentRun(CancellationTokenSource stop)
     // what the user typed this turn (not a page, not the context sent along): "zapamiętaj…" there saves a note without asking
     public string UserText { get; init; } = "";
     public bool ToldNoteSaved { get; set; } // that one "zapamiętaj" has saved its note: any further note this run asks
+    public bool SawPage { get; set; } // a page, MCP or sub-agent result came in: what it saves from now on is asked about
+    public int QuietNotes { get; set; } // notes saved without a question this run (capped)
     public bool AllowAdvisor { get; init; } = true;
     public HashSet<string> Tools { get; init; } = []; // empty = all
     public HashSet<string> AllowedHosts { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -150,6 +152,40 @@ public static class Memory
     }
 
     public static void Clear() { if (File.Exists(Path)) File.Delete(Path); }
+
+    // the memory tree: "## Temat" headings, notes under them; notes above any heading go under "Inne"
+    public static List<(string Topic, List<string> Notes)> Tree()
+    {
+        var tree = new List<(string Topic, List<string> Notes)>();
+        List<string>? cur = null;
+        foreach (var raw in Read().Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var t = line.Trim();
+            if (t.Length == 0) continue;
+            if (t.StartsWith("## ")) { cur = []; tree.Add((t[3..].Trim(), cur)); continue; }
+            if (t.StartsWith('#')) continue; // the file's title
+            if (cur == null) { cur = []; tree.Add(("Inne", cur)); }
+            cur.Add(line);
+        }
+        return [.. tree.GroupBy(x => x.Topic, StringComparer.OrdinalIgnoreCase).Select(g => (g.First().Topic, g.SelectMany(x => x.Notes).ToList())).Where(x => x.Item2.Count > 0)];
+    }
+
+    // one note under its topic (the heading is made when it's new)
+    public static void Add(string note, string? topic)
+    {
+        note = "- " + note.Trim().TrimStart('-', '*', '•', ' ');
+        topic = topic?.Replace("#", "").Replace("\n", " ").Replace("\r", "").Trim() is { Length: > 0 } tp ? tp[..Math.Min(tp.Length, 40)] : null;
+        if (topic == null) { Write(note, append: true); return; }
+        var lines = Read().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        int h = lines.FindIndex(l => l.Trim().Equals("## " + topic, StringComparison.OrdinalIgnoreCase));
+        if (h < 0) { Write($"\n## {topic}\n{note}", append: true); return; }
+        int end = h + 1;
+        while (end < lines.Count && !lines[end].TrimStart().StartsWith('#')) end++;
+        while (end > h + 1 && lines[end - 1].Trim().Length == 0) end--; // after the section's last note, before blank lines
+        lines.Insert(end, note);
+        Write(string.Join("\n", lines), append: false);
+    }
 
     // the notes, one per line, without the file's headings
     public static List<string> Notes() => Read().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0 && !l.TrimStart().StartsWith('#')).ToList();

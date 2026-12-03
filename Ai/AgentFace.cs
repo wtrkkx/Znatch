@@ -70,6 +70,46 @@ public static class AgentFace
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    // a drawn face, 160 px: a diagonal two-colour background in a circle, and either a symbol
+    // (a path in a 100×100 box) or a letter on top
+    public static BitmapSource Draw(Color a, Color b, Geometry? symbol, Color ink, string? letter)
+    {
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.PushClip(new EllipseGeometry(new Rect(0, 0, 160, 160)));
+            dc.DrawRectangle(new LinearGradientBrush(a, b, 45), null, new Rect(0, 0, 160, 160));
+            if (symbol != null)
+            {
+                var g = symbol.Clone();
+                g.Transform = new ScaleTransform(1.6, 1.6);
+                dc.DrawGeometry(new SolidColorBrush(ink), null, g);
+            }
+            else if (letter is { Length: > 0 })
+            {
+                var ft = new FormattedText(letter, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    new Typeface(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 78, new SolidColorBrush(ink), 1.0);
+                dc.DrawText(ft, new Point((160 - ft.Width) / 2, (160 - ft.Height) / 2));
+            }
+            dc.Pop();
+        }
+        var rtb = new RenderTargetBitmap(160, 160, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    // a face from the name alone (its colours follow the name, the letter is its first): there's always one, model or not
+    public static void FromName(string name)
+    {
+        if (Settings.Current.AgentPictureOwn || name.Trim().Length == 0) return; // your own photo stays
+        int hash = 17;
+        foreach (var ch in name.ToLowerInvariant()) hash = unchecked(hash * 31 + ch); // stable across runs (string.GetHashCode isn't)
+        double hue = Math.Abs(hash % 360);
+        Save(Draw(new Oklch(0.66, 0.15, hue).ToColor(), new Oklch(0.46, 0.14, (hue + 50) % 360).ToColor(), null, Colors.White,
+                  char.ToUpperInvariant(name.Trim()[0]).ToString()));
+    }
+
     public static string? Pick(Window? owner)
     {
         var d = new Microsoft.Win32.OpenFileDialog { Title = "Zdjęcie profilowe", Filter = "Obrazy|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif" };
