@@ -2,12 +2,12 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>Znatch</AssemblyName>
-    <Version>0.9.25</Version>
+    <Version>0.9.26</Version>
     <Product>Znatch</Product>
     <ApplicationIcon>Assets\znatch.ico</ApplicationIcon>
     <!-- ThemeMode (Fluent / Windows 11 look) is still marked experimental -->

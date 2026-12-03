@@ -569,6 +569,7 @@ public partial class MainWindow
             Schedule.Told(job.Id, news);
             ZntchBrain.JobNews(job, news);
             ShowToast("\uE7E7", $"{S.AgentName}: {(news.Length > 80 ? news[..80] + "…" : news)}");
+            WinToast.Show($"{S.AgentName}: zadanie w tle", WinToast.Plain(news)); // also when Znatch is minimised or behind other windows
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { } // a failed run tries again next interval
         finally { _jobRunning = false; }
