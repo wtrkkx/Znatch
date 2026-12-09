@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>Znatch</AssemblyName>
-    <Version>0.9.28</Version>
+    <Version>0.9.29</Version>
     <Product>Znatch</Product>
     <ApplicationIcon>Assets\znatch.ico</ApplicationIcon>
     <!-- ThemeMode (Fluent / Windows 11 look) is still marked experimental -->

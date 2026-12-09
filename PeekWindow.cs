@@ -39,19 +39,22 @@ public static class WindowRect
 }
 
 // Search's page preview: Shift+click a link and it opens in a floating card over the page.
-// Ctrl+Enter or the button keeps it as a tab, Esc or a click outside closes it.
+// Ctrl+Enter or the button keeps it as a tab, Esc or a click outside closes it. The browser's tab shortcuts
+// (Ctrl+T, Ctrl+Tab…) work in it too: the preview steps aside for them.
 public sealed class PeekWindow : FloatingCard
 {
     readonly Action<string> _openInTab;
+    readonly Func<KeyEventArgs, bool> _browserKey;
     readonly string? _profile;
     readonly Task<CoreWebView2Environment> _env;
 
     // profile: the browser profile of the page the link came from (a "fresh" space has its own)
-    public PeekWindow(Window owner, string url, Task<CoreWebView2Environment> env, Action<string> openInTab, string? profile = null)
+    public PeekWindow(Window owner, string url, Task<CoreWebView2Environment> env, Action<string> openInTab, Func<KeyEventArgs, bool> browserKey, string? profile = null)
         : base(owner, WindowRect.Of(Application.Current.MainWindow ?? owner).Width * 0.78,
                WindowRect.Of(Application.Current.MainWindow ?? owner).Height * 0.86, "\uE774")
     {
         _openInTab = openInTab;
+        _browserKey = browserKey;
         _profile = profile;
         _env = env;
         SetHeader("Podgląd", url);
@@ -59,6 +62,7 @@ public sealed class PeekWindow : FloatingCard
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { KeepAsTab(); e.Handled = true; }
+            else if (!e.Handled && _browserKey(e)) e.Handled = true;
         };
         Loaded += async (_, _) => await Load(url);
     }

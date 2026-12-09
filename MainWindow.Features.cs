@@ -490,6 +490,34 @@ public partial class MainWindow
 
     // ================= link preview =================
 
+    // the tab shortcuts work in the preview too: it closes and the browser does it (Ctrl+T opens a new tab…);
+    // Ctrl+W closes the preview itself. The page ones (reader, dark, capture…) belong to the preview's page: left out
+    static readonly HashSet<string> FromPeek =
+    [
+        "new-tab", "private", "tor", "private-space", "reopen", "find-tab", "next-tab", "prev-tab", "next-space", "prev-space",
+        "address", "history", "downloads", "paste-go", "settings", "assistant", "panel", "split", "layout", "sidebar", "fold",
+    ];
+
+    bool PeekKey(KeyEventArgs e)
+    {
+        if (Down(0xA5)) return false; // AltGr: a Polish letter, not a shortcut
+        return PeekKey(e.Key == Key.System ? e.SystemKey : e.Key, Down(0x11), Down(0x10), Down(0xA4));
+    }
+
+    internal bool PeekKey(Key key, bool ctrl, bool shift, bool leftAlt)
+    {
+        if (Kiosk || _peek == null) return false;
+        bool nth = (ctrl ^ leftAlt) && !shift && key is >= Key.D1 and <= Key.D9; // Ctrl+N space, Alt+N tab
+        var cmd = nth ? null : Commands.Gesture(key, ctrl, shift, leftAlt) is { } g ? Commands.Find(g) : null;
+        if (cmd?.Id == "close") { _peek.Close(); return true; }
+        if (!nth && (cmd == null || !FromPeek.Contains(cmd.Id))) return false;
+        _peek.Close(); // at once, so the focus it hands back doesn't land after the shortcut's own
+        Activate();
+        if (nth) { if (ctrl) NthSpace(key - Key.D1); else Nth(key - Key.D1); return true; }
+        _actions ??= Actions();
+        return _actions.TryGetValue(cmd!.Id, out var run) && run();
+    }
+
     PeekWindow? _peek;
 
     void Peek(string url, Tab? from = null)
@@ -498,7 +526,9 @@ public partial class MainWindow
         _env ??= CreateEnv();
         // a link from a "fresh" space previews in that space's own profile, never the shared one
         var profile = from != null ? SpaceById(from.Space)?.ProfileName : null;
-        _peek = new PeekWindow(this, url, _env, u => Open(u), profile);
+        // a link the preview opens in a new tab (Ctrl+click, middle click, target=_blank) shows at once: the preview
+        // steps aside instead of covering it
+        _peek = new PeekWindow(this, url, _env, u => { _peek?.Close(); Open(u); }, PeekKey, profile);
         _peek.Closed += (_, _) => { _peek = null; if (_active?.View is { } v) v.Focus(); else if (StartPage.IsVisible) StartInput.Focus(); };
         _peek.Show();
     }

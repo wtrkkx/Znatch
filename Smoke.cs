@@ -1303,6 +1303,24 @@ public partial class MainWindow
             Check("only one preview at a time", _peek != null);
             _peek?.Close(); await Task.Delay(300);
             Check("preview closes", _peek == null);
+            // tabs from the preview: Ctrl+T works in it, a link it opens in a new tab shows at once
+            Peek("https://example.org/?keys");
+            await Task.Delay(800);
+            int peekTabs = _tabs.Count;
+            var ctrlT = Commands.Find("Ctrl+T")?.Id;
+            bool tookT = PeekKey(Key.T, ctrl: true, shift: false, leftAlt: false);
+            await Task.Delay(300);
+            Check($"Ctrl+T in a preview opens a new tab ({ctrlT})", ctrlT == "new-tab" && tookT && _peek == null && _active is { IsStart: true } && _tabs.Count == peekTabs + 1);
+            if (_active is { IsStart: true } blank) Close(blank);
+            await Task.Delay(400);
+            Peek("https://example.org/?keys2");
+            await Until(() => _peek?.Core is { } pk && pk.Source.Contains("keys2"), 10000);
+            Check("a page key (Ctrl+Shift+D) stays with the preview's page", !PeekKey(Key.D, ctrl: true, shift: true, leftAlt: false) && _peek != null);
+            await _peek!.Core!.ExecuteScriptAsync("window.open('https://example.com/?frompeek')");
+            await Until(() => _peek == null && _active?.Url.Contains("frompeek") == true, 8000);
+            Check($"a link the preview opens in a new tab shows at once ({_active?.Url})", _peek == null && _active?.Url.Contains("frompeek") == true);
+            if (_active?.Url.Contains("frompeek") == true) Close(_active);
+            await Task.Delay(400);
 
             // Tor: with a running Tor a Tor tab opens; without one it is refused with feedback
             int torPort = await Znatch.Tor.FindPortAsync();
