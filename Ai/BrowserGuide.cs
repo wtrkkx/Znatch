@@ -26,7 +26,10 @@ public static class BrowserGuide
               usuwanie śledzących dodatków z linków (utm, fbclid).
             - Strony „nieobsługiwana przeglądarka / tylko Chrome”: Znatch sam przedstawia się tam jako Chrome (Ustawienia → Prywatność, przełącznik).
               Ręcznie dla strony: prawy klik na karcie → Ta strona → Udawaj przeglądarkę (Znatch, Chrome, Opera GX).
-              Lockerów linków (zadania typu „zainstaluj Operę”) Znatch nie omija.
+              Lockerów linków (zadania typu „zainstaluj Operę”) Znatch nie omija, ale pilnuje na nich: blokuje wyskakujące okna bez kliknięcia
+              i przekierowania na reklamy, odmawia powiadomień i pyta przed pobraniem programu lub archiwum.
+            - Na każdej stronie: gdy strona próbuje skopiować do schowka polecenie systemowe (fałszywe „potwierdź, że jesteś człowiekiem”
+              z Win+R i Ctrl+V), Znatch je blokuje i pyta. Prośby o powiadomienia, o które nie kliknąłeś, są odrzucane.
             - Strona: tryb czytania, ciemny tryb dla jednej strony, ukrywanie elementów, wideo w okienku, zrzut ekranu strony, zapytaj AI o zaznaczenie.
             - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku, okienka logowania nad stroną.
             - Wygląd: motywy wbudowane i własne (Ustawienia → Wygląd → „+”), Dostosuj: każdy element interfejsu da się wyłączyć.

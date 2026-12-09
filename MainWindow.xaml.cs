@@ -308,10 +308,17 @@ public partial class MainWindow : Window
         if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
         if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
         if (!t.Tor) await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserMask.OprScript);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(Lockers.ClipScript); // fake captchas can't fill the clipboard
+        core.PermissionRequested += (_, e) => OnPermission(t, e);
         RegisterDark(t, core);
         UpdateCosmetic(t, core);
         core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
-        core.DownloadStarting += (_, e) => { if (Kiosk) { e.Cancel = true; return; } RecordDownload(e); AddDownload(e); }; // a kiosk downloads nothing
+        core.DownloadStarting += (_, e) =>
+        {
+            if (Kiosk) { e.Cancel = true; return; } // a kiosk downloads nothing
+            if (IsLocker(t) && Lockers.Risky(e.ResultFilePath)) { AskRiskyDownload(t, e); return; }
+            RecordDownload(e); AddDownload(e);
+        };
 
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -379,6 +386,14 @@ public partial class MainWindow : Window
                 });
                 return;
             }
+            if (Lockers.IsLockerHost(PageShield.HostOf(e.Uri))) t.LockerAt = DateTime.Now; // known locker: careful from the first byte
+            // a locker page sending you on to an ad site doesn't get to
+            if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument && IsLocker(t) && ToAd(t, e.Uri))
+            {
+                e.Cancel = true;
+                ShowToast("\uE72E", $"Zablokowano przekierowanie na reklamę ({PageShield.HostOf(e.Uri)})");
+                return;
+            }
             // a site set to see another browser: the engine changes identity before the page loads
             // (shortcut: back/forward and redirects keep the identity they had, only a new page switches it)
             if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument && MaskFor(t, e.Uri) is var want && want != t.Mask)
@@ -405,7 +420,7 @@ public partial class MainWindow : Window
             bool rewake = t.Rewake;
             t.Rewake = false;
             if (e.IsSuccess && !t.Private) History.Add(core.Source, t.Title, visit: !rewake); // one visit per real navigation
-            if (e.IsSuccess && !t.Tor && S.AutoMask && !Masks(t).ContainsKey(PageShield.HostOf(core.Source))) CheckGate(t, core);
+            if (e.IsSuccess) CheckPage(t, core);
             bool restore = t.RestoreScroll;
             t.RestoreScroll = false;
             if (restore && e.IsSuccess)
@@ -421,6 +436,13 @@ public partial class MainWindow : Window
             if (Kiosk) { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } return; } // kiosk: one page only
             if (!AgentMayGo(t, e.Uri)) { e.Handled = true; return; } // the agent's page can't open windows to sites without a yes
             if (t.Hidden) { e.Handled = true; try { core.Navigate(e.Uri); } catch (ArgumentException) { } return; } // never a tab of yours
+            // pop-ups to ad sites (anywhere ads are blocked), and on a locker any window nobody clicked for
+            if ((BlocksAds(t) && ToAd(t, e.Uri)) || (IsLocker(t) && !e.IsUserInitiated))
+            {
+                e.Handled = true; // no window: window.open gets null
+                ShowToast("\uE72E", $"Zablokowano wyskakujące okno ({PageShield.HostOf(e.Uri)})");
+                return;
+            }
             // sign-in pop-ups ("Continue with Google"…) float over the page like a preview, in the tab's own
             // engine and profile (private, Tor and fresh spaces included), and close themselves when done
             if (PopupWindow.IsPopup(e))
@@ -433,6 +455,7 @@ public partial class MainWindow : Window
             // same network and profile as the opener: WebView2 can only adopt a window from its own environment,
             // and a Tor page's popup must never load outside Tor
             var nt = new Tab { Url = e.Uri, Title = e.Uri, Private = t.Private, Tor = t.Tor, Space = t.Space, Group = t.Group, Pending = (e, e.GetDeferral()) };
+            nt.LockerAt = t.LockerAt; // where a locker sends you is watched the same way (the "download" usually opens there)
             // a window the agent's page opens is the agent's too: its navigations need the same yes
             if (_agentRuns.TryGetValue(t, out var ar) && !ar.Token.IsCancellationRequested) { Mark(ar, nt); ar.Opened.Add(nt); }
             Insert(nt);
@@ -703,10 +726,12 @@ public partial class MainWindow : Window
     string? MaskFor(Tab t, string url) =>
         !t.Tor && Masks(t).GetValueOrDefault(PageShield.HostOf(url)) is { } m && m != BrowserMask.Itself ? m : null;
 
-    // the page says it wants another browser: once at load and once more for pages that build themselves late
-    async void CheckGate(Tab t, CoreWebView2 core)
+    // the page's text, once at load and once more for pages that build themselves late: does it want another
+    // browser, is it a link locker?
+    async void CheckPage(Tab t, CoreWebView2 core)
     {
         var url = core.Source;
+        bool gate = !t.Tor && S.AutoMask && !Masks(t).ContainsKey(PageShield.HostOf(url));
         foreach (var wait in new[] { 0, 1500 })
         {
             await Task.Delay(wait);
@@ -714,8 +739,66 @@ public partial class MainWindow : Window
             string text;
             try { text = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(BrowserMask.TextScript)) ?? ""; }
             catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException) { return; }
-            if (BrowserMask.Gate(text) is { } mask) { SetMask(t, mask, auto: true); return; }
+            if (Lockers.Looks(text) && !IsLocker(t))
+            {
+                t.LockerAt = DateTime.Now;
+                ShowToast("\uE72E", "Strona z zadaniami: blokuję wyskakujące okna i powiadomienia, zapytam przed pobraniem programu");
+            }
+            if (gate && BrowserMask.Gate(text) is { } mask) { SetMask(t, mask, auto: true); return; }
         }
+    }
+
+    // ---------- link lockers (Lockers) ----------
+    bool IsLocker(Tab t) => DateTime.Now - t.LockerAt < TimeSpan.FromMinutes(15);
+    static bool ToAd(Tab t, string url) => PageShield.HostOf(url) is { Length: > 0 } h && h != t.Host && AdBlock.Classify(h) == AdBlock.Kind.Ad;
+
+    // notification prompts: refused on a locker, and anywhere you didn't just click for one (the spam kind)
+    void OnPermission(Tab t, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        if (e.PermissionKind != CoreWebView2PermissionKind.Notifications || (e.IsUserInitiated && !IsLocker(t))) return;
+        e.State = CoreWebView2PermissionState.Deny;
+        if (t.NotifyTold) return;
+        t.NotifyTold = true;
+        ShowToast("\uE7ED", $"{t.Host} chciał wysyłać powiadomienia: odmówiono");
+    }
+
+    void AskRiskyDownload(Tab t, CoreWebView2DownloadStartingEventArgs e)
+    {
+        var deferral = e.GetDeferral();
+        var name = Path.GetFileName(e.ResultFilePath);
+        Dispatcher.InvokeAsync(() =>
+        {
+            bool go = !OnTestScreen && MessageBox.Show(this,
+                $"„{name}” pobiera się ze strony z zadaniami ({t.Host}) albo zaraz po niej.\n\n" +
+                "Programy i archiwa z takich stron to bardzo często wirusy albo adware, nawet gdy wyglądają jak to, po co przyszedłeś. " +
+                "Pobieraj tylko, jeśli ufasz źródłu, a archiwum z hasłem omijaj szerokim łukiem.\n\nPobrać mimo to?",
+                "Znatch: uwaga na ten plik", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            if (go) { RecordDownload(e); AddDownload(e); }
+            else { e.Cancel = true; RiskyStopped = name; ShowToast("\uE7BA", $"Nie pobrano {name}"); }
+            deferral.Complete();
+        });
+    }
+    internal string? RiskyStopped, ClipWarned; // for the tests
+
+    // a page tried to put a system command in the clipboard (ClipScript held it back)
+    void OnRiskyCopy(Tab t, string text)
+    {
+        if (DateTime.Now - t.LastClipWarn < TimeSpan.FromSeconds(3)) return;
+        t.LastClipWarn = DateTime.Now;
+        ClipWarned = text;
+        ShowToast("\uE7BA", $"Zablokowano kopiowanie polecenia ze strony {t.Host}", shake: true);
+        if (OnTestScreen) return;
+        var shown = text.Length > 400 ? text[..400] + "…" : text;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (MessageBox.Show(this,
+                    $"Strona {t.Host} próbowała skopiować do schowka polecenie:\n\n{shown}\n\n" +
+                    "Jeśli strona kazała ci wcisnąć Win+R (albo otworzyć terminal) i wkleić to, żeby „potwierdzić, że jesteś człowiekiem”, " +
+                    "to atak: takie polecenie instaluje wirusa. Prawdziwa weryfikacja nigdy tego nie wymaga.\n\n" +
+                    "Skopiować mimo to? (Tak tylko wtedy, gdy sam kopiujesz polecenie np. z dokumentacji.)",
+                    "Znatch: zablokowano kopiowanie", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                TryClipboard(() => Clipboard.SetText(text));
+        });
     }
 
     // remembered for the site (Itself too, so it isn't checked again), then the page reloads as that browser
@@ -765,6 +848,7 @@ public partial class MainWindow : Window
             using var d = JsonDocument.Parse(e.WebMessageAsJson);
             if (d.RootElement.TryGetProperty("sel", out var selection)) { OnSelection(t, selection); return; }
             if (d.RootElement.TryGetProperty("capture", out var cap)) { OnCapture(t, cap.Clone()); return; }
+            if (d.RootElement.TryGetProperty("clip", out var clip)) { OnRiskyCopy(t, clip.GetString() ?? ""); return; }
             if (d.RootElement.TryGetProperty("peek", out var pk))
             {
                 // a real Shift+click: Shift held while Znatch is the active window (the keyboard state is global)

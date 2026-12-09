@@ -94,6 +94,9 @@ public sealed class Tab : INotifyPropertyChanged
 
     public string NavHost { get; set; } = ""; // host of the top-level navigation in progress
     public string? Mask { get; set; } // the browser this tab's engine says it is (BrowserMask), null = Znatch itself
+    public DateTime LockerAt { get; set; } // last on a link locker ("complete tasks"): stricter rules for a while (Lockers)
+    public DateTime LastClipWarn { get; set; } // one copy warning per 3 s: a page can't flood them
+    public bool NotifyTold { get; set; } // "notification prompt refused" said once per tab
     public bool Picking { get; set; } // Ctrl+Shift+H picker running: only then may the page report a hidden element
     public bool Capturing { get; set; } // screenshot overlay running: only then may the page report an area
     public DateTime PickingAt { get; set; } // when the hide picker started (its permission expires)
