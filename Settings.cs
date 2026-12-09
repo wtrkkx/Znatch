@@ -70,6 +70,9 @@ public sealed class Settings
     // anti-tracking: tracker lists, tracking tags stripped from links, "do not track / sell" signals
     public bool AntiTracking { get; set; } = true;
     public HashSet<string> TrackingOff { get; set; } = [];
+    // "your browser isn't supported" pages: Znatch introduces itself as Chrome there by itself
+    public bool AutoMask { get; set; } = true;
+    public Dictionary<string, string> SiteMasks { get; set; } = []; // site → chrome / opera / znatch (BrowserMask)
 
     // Chrome extensions: the engine's id → the folder Znatch unpacked it into
     public Dictionary<string, string> ExtensionFolders { get; set; } = [];

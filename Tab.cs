@@ -93,6 +93,7 @@ public sealed class Tab : INotifyPropertyChanged
     public (CoreWebView2NewWindowRequestedEventArgs Req, CoreWebView2Deferral Deferral)? Pending { get; set; }
 
     public string NavHost { get; set; } = ""; // host of the top-level navigation in progress
+    public string? Mask { get; set; } // the browser this tab's engine says it is (BrowserMask), null = Znatch itself
     public bool Picking { get; set; } // Ctrl+Shift+H picker running: only then may the page report a hidden element
     public bool Capturing { get; set; } // screenshot overlay running: only then may the page report an area
     public DateTime PickingAt { get; set; } // when the hide picker started (its permission expires)

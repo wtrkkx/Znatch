@@ -24,6 +24,9 @@ public static class BrowserGuide
             - Panele boczne (pasek po prawej): ChatGPT, Claude, komunikatory, muzyka i inne; własny panel z dowolną stroną: Ustawienia → Panele → „+”.
             - Prywatność: karta prywatna, karta przez Tor (gdy działa Tor Browser albo usługa tor), blokowanie reklam i śledzenia (tarcza przy adresie),
               usuwanie śledzących dodatków z linków (utm, fbclid).
+            - Strony „nieobsługiwana przeglądarka / tylko Chrome”: Znatch sam przedstawia się tam jako Chrome (Ustawienia → Prywatność, przełącznik).
+              Ręcznie dla strony: prawy klik na karcie → Ta strona → Udawaj przeglądarkę (Znatch, Chrome, Opera GX).
+              Lockerów linków (zadania typu „zainstaluj Operę”) Znatch nie omija.
             - Strona: tryb czytania, ciemny tryb dla jednej strony, ukrywanie elementów, wideo w okienku, zrzut ekranu strony, zapytaj AI o zaznaczenie.
             - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku, okienka logowania nad stroną.
             - Wygląd: motywy wbudowane i własne (Ustawienia → Wygląd → „+”), Dostosuj: każdy element interfejsu da się wyłączyć.

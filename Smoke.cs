@@ -90,6 +90,27 @@ public partial class MainWindow
             ShieldPop.IsOpen = false;
             await Until(() => !t.Loading, 8000);
 
+            // ---------- "your browser isn't supported" ----------
+            Check("a wrong-browser page is recognised", BrowserMask.Gate("Sorry, your browser is not supported. Please use Google Chrome.") == BrowserMask.Chrome
+                && BrowserMask.Gate("Przepraszamy, ta przeglądarka nie jest obsługiwana") == BrowserMask.Chrome
+                && BrowserMask.Gate("Ta oferta jest dostępna tylko w Operze GX") == null // Opera is never automatic
+                && BrowserMask.Gate("Download Google Chrome or Opera for free") == null && BrowserMask.Gate("Example Domain") == null);
+            Check("example.com isn't masked by itself", t.Mask == null && !S.SiteMasks.ContainsKey("example.com"));
+            SetMask(t, BrowserMask.Opera);
+            await Until(() => t.Mask == BrowserMask.Opera && !t.Loading, 8000);
+            await Task.Delay(500);
+            var opUa = await c.ExecuteScriptAsync("navigator.userAgent+'|'+!!window.opr+'|'+navigator.userAgentData.brands.map(b=>b.brand).join(',')");
+            Check($"Opera GX on one site ({opUa})", opUa.Contains(" OPR/") && !opUa.Contains("Edg/") && opUa.Contains("|true|") && opUa.Contains("Opera GX") && S.SiteMasks["example.com"] == BrowserMask.Opera);
+            Go(t, "https://example.com/?again");
+            await Until(() => t.Url.Contains("again") && !t.Loading, 8000);
+            Check("the site keeps it on the next page", (await c.ExecuteScriptAsync("navigator.userAgent")).Contains(" OPR/"));
+            SetMask(t, null);
+            await Until(() => t.Mask == null && !t.Loading, 8000);
+            await Task.Delay(500);
+            var ownUa = await c.ExecuteScriptAsync("navigator.userAgent+'|'+!!window.opr");
+            Check($"and back to Znatch itself ({ownUa})", ownUa.Contains("Edg/") && !ownUa.Contains("OPR/") && ownUa.Contains("|false") && S.SiteMasks["example.com"] == BrowserMask.Itself);
+            S.SiteMasks.Remove("example.com"); S.Save();
+
             // ---------- Chrome extensions: a small local one, installed the way a confirmed store one is ----------
             var extDir = Path.Combine(Store.Dir, "test-extension");
             Directory.CreateDirectory(extDir);

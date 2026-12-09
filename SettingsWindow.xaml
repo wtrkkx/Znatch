@@ -249,6 +249,13 @@
                                             <TextBlock x:Name="TrackInfo" Style="{StaticResource Muted}" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </CheckBox>
+                                    <CheckBox x:Name="MaskBox" Style="{StaticResource Switch}" Click="OnChanged" AutomationProperties.Name="Omijaj „nieobsługiwana przeglądarka”">
+                                        <StackPanel>
+                                            <TextBlock Text="Omijaj „nieobsługiwana przeglądarka”" />
+                                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                                       Text="Strona, która wpuszcza tylko Chrome, dostaje Chrome. Ręcznie dla jednej strony: menu karty → Ta strona → Udawaj przeglądarkę." />
+                                        </StackPanel>
+                                    </CheckBox>
                                     <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
                                                Text="Dla jednej strony: tarcza na końcu paska adresu (Ctrl+Shift+K)." />
                                     <DockPanel Margin="0,14,0,0">

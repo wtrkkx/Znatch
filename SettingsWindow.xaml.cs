@@ -45,6 +45,7 @@ public partial class SettingsWindow : Window
         AdBlockBox.IsChecked = s.AdBlock;
         AdInfo.Text = $"EasyList: {AdBlock.AdCount:N0} domen reklamowych, odświeżane co tydzień";
         TrackingBox.IsChecked = s.AntiTracking;
+        MaskBox.IsChecked = s.AutoMask;
         TrackInfo.Text = $"EasyPrivacy: {AdBlock.TrackerCount:N0} domen śledzących · usuwa znaczniki z linków (utm, fbclid, gclid…) · wysyła „nie śledź” (GPC)";
         RefreshPanels();
         OptionList.ItemsSource = SharedUi.Options();
@@ -244,6 +245,7 @@ public partial class SettingsWindow : Window
         if (Engine.SelectedItem is EngineDef en) s.Engine = en.Name;
         s.AdBlock = AdBlockBox.IsChecked == true;
         s.AntiTracking = TrackingBox.IsChecked == true;
+        s.AutoMask = MaskBox.IsChecked == true;
         s.Save();
         _changed();
         if (s.Theme != before) RefreshLogos();

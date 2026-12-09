@@ -307,6 +307,7 @@ public partial class MainWindow : Window
         await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Peek); // Shift+click a link → preview
         if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
         if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
+        if (!t.Tor) await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserMask.OprScript);
         RegisterDark(t, core);
         UpdateCosmetic(t, core);
         core.ContextMenuRequested += (_, e) => ShowPageMenu(t, e);
@@ -378,6 +379,20 @@ public partial class MainWindow : Window
                 });
                 return;
             }
+            // a site set to see another browser: the engine changes identity before the page loads
+            // (shortcut: back/forward and redirects keep the identity they had, only a new page switches it)
+            if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument && MaskFor(t, e.Uri) is var want && want != t.Mask)
+            {
+                e.Cancel = true;
+                var to = e.Uri;
+                Dispatcher.InvokeAsync(async () =>
+                {
+                    await BrowserMask.Apply(core, want);
+                    t.Mask = want;
+                    try { core.Navigate(to); } catch (ArgumentException) { }
+                });
+                return;
+            }
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) t.NavHost = u.Host;
             if (!e.IsRedirected && !t.RestoreScroll) t.ScrollX = t.ScrollY = 0; // a new page starts at the top
             t.Loading = true; // spinner shows at once: feedback well under the 400 ms Doherty threshold
@@ -390,6 +405,7 @@ public partial class MainWindow : Window
             bool rewake = t.Rewake;
             t.Rewake = false;
             if (e.IsSuccess && !t.Private) History.Add(core.Source, t.Title, visit: !rewake); // one visit per real navigation
+            if (e.IsSuccess && !t.Tor && S.AutoMask && !Masks(t).ContainsKey(PageShield.HostOf(core.Source))) CheckGate(t, core);
             bool restore = t.RestoreScroll;
             t.RestoreScroll = false;
             if (restore && e.IsSuccess)
@@ -677,6 +693,44 @@ public partial class MainWindow : Window
         e.Response = PageShield.Blocked(env, e.ResourceContext);
         if (kind == AdBlock.Kind.Ad) t.BlockedAds++; else t.BlockedTrackers++;
         if (t == _active) UpdateShield();
+    }
+
+    // ---------- "this browser isn't supported" ----------
+    readonly Dictionary<string, string> _privMasks = []; // a private tab's choices last until Znatch closes, never saved
+    Dictionary<string, string> Masks(Tab t) => t.Private ? _privMasks : S.SiteMasks;
+
+    // a Tor tab always looks like every other Tor user
+    string? MaskFor(Tab t, string url) =>
+        !t.Tor && Masks(t).GetValueOrDefault(PageShield.HostOf(url)) is { } m && m != BrowserMask.Itself ? m : null;
+
+    // the page says it wants another browser: once at load and once more for pages that build themselves late
+    async void CheckGate(Tab t, CoreWebView2 core)
+    {
+        var url = core.Source;
+        foreach (var wait in new[] { 0, 1500 })
+        {
+            await Task.Delay(wait);
+            if (t.View?.CoreWebView2 != core || core.Source != url) return;
+            string text;
+            try { text = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(BrowserMask.TextScript)) ?? ""; }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException) { return; }
+            if (BrowserMask.Gate(text) is { } mask) { SetMask(t, mask, auto: true); return; }
+        }
+    }
+
+    // remembered for the site (Itself too, so it isn't checked again), then the page reloads as that browser
+    async void SetMask(Tab t, string? mask, bool auto = false)
+    {
+        if (t.Host.Length == 0 || t.Tor) return;
+        Masks(t)[t.Host] = mask ?? BrowserMask.Itself;
+        if (!t.Private) S.Save();
+        if (t.View?.CoreWebView2 is not { } core) return;
+        await BrowserMask.Apply(core, mask);
+        t.Mask = mask;
+        try { core.Reload(); } catch (InvalidOperationException) { }
+        ShowToast("\uE774", mask == null ? $"{t.Host}: Znatch jako on sam"
+            : auto ? $"{t.Host} nie wpuszczał tej przeglądarki: Znatch przedstawia się tam jako {BrowserMask.Name(mask)}"
+            : $"{t.Host}: Znatch przedstawia się jako {BrowserMask.Name(mask)}");
     }
 
     // the generic ad-hiding styles: on while ads are blocked on the site being opened, off where you allowed ads
@@ -1302,6 +1356,14 @@ public partial class MainWindow : Window
             Item(site, "Blokuj śledzenie", () => { Flip(S.TrackingOff, t.Host); t.View?.CoreWebView2?.Reload(); }, check: !S.TrackingOff.Contains(t.Host));
             Item(site, "Nie usypiaj", () => Flip(S.AwakeHosts, t.Host), check: S.AwakeHosts.Contains(t.Host));
             if (S.Hidden.ContainsKey(t.Host)) Item(site, "Pokaż ukryte elementy", () => ShowHidden(t), Commands.KeyOf("hidden"));
+            if (!t.Tor)
+            {
+                var mask = new MenuItem { Header = "Udawaj przeglądarkę" };
+                Item(mask, "Nie, Znatch", () => SetMask(t, null), check: t.Mask == null);
+                Item(mask, "Chrome", () => SetMask(t, BrowserMask.Chrome), check: t.Mask == BrowserMask.Chrome);
+                Item(mask, "Opera GX", () => SetMask(t, BrowserMask.Opera), check: t.Mask == BrowserMask.Opera);
+                site.Items.Add(mask);
+            }
             if (t.Blocked > 0) site.Items.Add(new MenuItem { Header = $"Zablokowano: {t.Blocked}", IsEnabled = false });
             m.Items.Add(site);
         }
