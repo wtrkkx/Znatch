@@ -308,6 +308,51 @@ public partial class MainWindow
             await c.ExecuteScriptAsync("window.__znPop && window.__znPop.close()");
             await Until(() => !Application.Current.Windows.OfType<PopupWindow>().Any(), 4000);
             Check("and closes when the site closes it", !Application.Current.Windows.OfType<PopupWindow>().Any());
+
+            // ---------- a pop-up that is more than a sign-in (Gmail after the login) ----------
+            async Task<PopupWindow?> Pop(string tag, string features)
+            {
+                await c.ExecuteScriptAsync($"window.__znPop = window.open('https://example.com/?{tag}', '{tag}', '{features}')");
+                PopupWindow? w = null;
+                await Until(() => (w = Application.Current.Windows.OfType<PopupWindow>().FirstOrDefault())?.Core?.Source.Contains(tag) == true, 8000);
+                await Task.Delay(500);
+                return w;
+            }
+            static Task ClickLink(PopupWindow w, string url) => w.Core!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+            {
+                expression = $"(()=>{{const a=document.createElement('a');a.href='{url}';a.target='_blank';document.body.append(a);a.click()}})()", userGesture = true,
+            }));
+            bool NoPop() => !Application.Current.Windows.OfType<PopupWindow>().Any();
+            async Task Drop(string tag) { foreach (var x in _tabs.Where(x => x.Url.Contains(tag)).ToList()) Close(x); await Task.Delay(400); Activate(t); }
+
+            await c.ExecuteScriptAsync("window.open('https://accounts.google.com/ServiceLogin?znsmoke=1', '_blank')");
+            await Until(() => _tabs.Count > tabsBefore, 8000);
+            Check("an ordinary link to Google's sign-in opens as a tab, not a small window", _tabs.Count == tabsBefore + 1 && NoPop());
+            foreach (var x in _tabs.Skip(0).Where(x => x.Host == "accounts.google.com").ToList()) Close(x);
+            await Task.Delay(400); Activate(t);
+
+            var mail = await Pop("popmail", "width=480,height=600,noopener");
+            if (mail != null) { ShotOf(mail, "ui-popup-tab-button.png"); await ClickLink(mail, "https://example.com/?popverify"); }
+            await Until(() => NoPop() && _active?.Url.Contains("popverify") == true, 8000);
+            Check($"a link in a pop-up opens as a tab at once ({_active?.Url})", mail != null && NoPop() && _active?.Url.Contains("popverify") == true);
+            await Drop("popverify");
+
+            var login = await Pop("poplogin", "width=480,height=600");
+            if (login != null) await ClickLink(login, "https://example.com/?popterms");
+            await Until(() => _tabs.Any(x => x.Url.Contains("popterms")), 8000);
+            Check("a link in a sign-in still going on opens a tab and keeps the sign-in", login != null && !NoPop() && _tabs.Any(x => x.Url.Contains("popterms")));
+            login?.KeepAsTab();
+            await Until(() => NoPop() && _active?.Url.Contains("poplogin") == true, 4000);
+            Check("'Otwórz w karcie' moves the pop-up to a tab", NoPop() && _active?.Url.Contains("poplogin") == true);
+            await Drop("popterms"); await Drop("poplogin");
+
+            var keys = await Pop("popkeys", "width=480,height=600");
+            bool popT = keys != null && CardKey(keys, Key.T, ctrl: true, shift: false, leftAlt: false);
+            await Task.Delay(300);
+            Check("Ctrl+T works in a pop-up", popT && NoPop() && _active is { IsStart: true });
+            if (_active is { IsStart: true } popBlank) Close(popBlank);
+            await Task.Delay(400); Activate(t);
+            Check($"no tab left over ({_tabs.Count})", _tabs.Count == tabsBefore);
             ClosePanel(); await Task.Delay(400);
             S.AskOverlay = true;
 
@@ -1308,14 +1353,14 @@ public partial class MainWindow
             await Task.Delay(800);
             int peekTabs = _tabs.Count;
             var ctrlT = Commands.Find("Ctrl+T")?.Id;
-            bool tookT = PeekKey(Key.T, ctrl: true, shift: false, leftAlt: false);
+            bool tookT = CardKey(_peek!, Key.T, ctrl: true, shift: false, leftAlt: false);
             await Task.Delay(300);
             Check($"Ctrl+T in a preview opens a new tab ({ctrlT})", ctrlT == "new-tab" && tookT && _peek == null && _active is { IsStart: true } && _tabs.Count == peekTabs + 1);
             if (_active is { IsStart: true } blank) Close(blank);
             await Task.Delay(400);
             Peek("https://example.org/?keys2");
             await Until(() => _peek?.Core is { } pk && pk.Source.Contains("keys2"), 10000);
-            Check("a page key (Ctrl+Shift+D) stays with the preview's page", !PeekKey(Key.D, ctrl: true, shift: true, leftAlt: false) && _peek != null);
+            Check("a page key (Ctrl+Shift+D) stays with the preview's page", !CardKey(_peek!, Key.D, ctrl: true, shift: true, leftAlt: false) && _peek != null);
             await _peek!.Core!.ExecuteScriptAsync("window.open('https://example.com/?frompeek')");
             await Until(() => _peek == null && _active?.Url.Contains("frompeek") == true, 8000);
             Check($"a link the preview opens in a new tab shows at once ({_active?.Url})", _peek == null && _active?.Url.Contains("frompeek") == true);

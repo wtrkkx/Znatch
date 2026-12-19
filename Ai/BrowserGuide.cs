@@ -31,7 +31,8 @@ public static class BrowserGuide
             - Na każdej stronie: gdy strona próbuje skopiować do schowka polecenie systemowe (fałszywe „potwierdź, że jesteś człowiekiem”
               z Win+R i Ctrl+V), Znatch je blokuje i pyta. Prośby o powiadomienia, o które nie kliknąłeś, są odrzucane.
             - Strona: tryb czytania, ciemny tryb dla jednej strony, ukrywanie elementów, wideo w okienku, zrzut ekranu strony, zapytaj AI o zaznaczenie.
-            - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku, okienka logowania nad stroną.
+            - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku (Shift+klik), okienka logowania nad stroną.
+              Podgląd i okienko logowania zamienia w zwykłą kartę przycisk „Otwórz w karcie” albo Ctrl+Enter.
             - Wygląd: motywy wbudowane i własne (Ustawienia → Wygląd → „+”), Dostosuj: każdy element interfejsu da się wyłączyć.
             - Ustawienia: import zakładek i historii z innej przeglądarki, kopie zapasowe i eksport ustawień, rozszerzenia Chrome, ustaw jako domyślną przeglądarkę.
             - Ty (ZntchAI): imię i zdjęcie w Ustawienia → ZntchAI, pamięć, agenci, konektory MCP, zadania według harmonogramu,

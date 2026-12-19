@@ -179,6 +179,10 @@ public abstract class FloatingCard : Window
         return b;
     }
 
+    // Ctrl+Enter, from the real keyboard: WPF's own modifier state is stale while the page (another process) has focus
+    protected static bool IsKeepKey(System.Windows.Input.KeyEventArgs e) =>
+        e.Key == System.Windows.Input.Key.Enter && MainWindow.Down(0x11) && !MainWindow.Down(0x10) && !MainWindow.Down(0x12);
+
     protected void CloseAnimated()
     {
         if (IsClosing) return;

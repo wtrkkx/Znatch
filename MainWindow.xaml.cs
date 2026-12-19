@@ -199,6 +199,17 @@ public partial class MainWindow : Window
         return t;
     }
 
+    internal void OpenTab(string url) => Open(url);
+
+    // a tab for a page's own pop-up: the same space, privacy and network as the page it came from
+    void OpenFrom(Tab from, string url)
+    {
+        if (BlocksAds(from) && ToAd(from, url)) { ShowToast("\uE72E", $"Zablokowano wyskakujące okno ({PageShield.HostOf(url)})"); return; }
+        var t = new Tab { Url = url, Title = url, Private = from.Private, Tor = from.Tor, Space = from.Space, LockerAt = from.LockerAt };
+        Insert(t);
+        if (t.Space == _space) Activate(t); else _ = Wake(t);
+    }
+
     void Insert(Tab t)
     {
         int at = _active == null ? _tabs.Count : _tabs.IndexOf(_active) + 1;
@@ -445,10 +456,10 @@ public partial class MainWindow : Window
             }
             // sign-in pop-ups ("Continue with Google"…) float over the page like a preview, in the tab's own
             // engine and profile (private, Tor and fresh spaces included), and close themselves when done
-            if (PopupWindow.IsPopup(e))
+            if (PopupWindow.IsPopup(e, sizedOnly: true))
             {
                 var profile = t.Private ? (t.Space == SpaceDef.IncognitoId ? "incognito" : null) : SpaceById(t.Space)?.ProfileName;
-                new PopupWindow(this, Task.FromResult(env), e, profile, inPrivate: t.Private).Show();
+                new PopupWindow(this, Task.FromResult(env), e, profile, inPrivate: t.Private, u => OpenFrom(t, u)).Show();
                 return;
             }
             // give the page a real new window (keeps window.opener, so sign-in pop-ups work), shown as a tab
@@ -1666,7 +1677,7 @@ public partial class MainWindow : Window
     // ---------- shortcuts (Search's ⌘ = Ctrl here) ----------
 
     // read the real keyboard: modifier state isn't tracked by WPF while a page (another process) has focus
-    static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+    internal static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
     // what each command does; true = handled (false lets the page have the key)
     Dictionary<string, Func<bool>>? _actions;

@@ -61,7 +61,7 @@ public sealed class PeekWindow : FloatingCard
         AddAction("Otwórz w karcie", "Ctrl+Enter", KeepAsTab);
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { KeepAsTab(); e.Handled = true; }
+            if (IsKeepKey(e)) { KeepAsTab(); e.Handled = true; }
             else if (!e.Handled && _browserKey(e)) e.Handled = true;
         };
         Loaded += async (_, _) => await Load(url);
@@ -89,7 +89,7 @@ public sealed class PeekWindow : FloatingCard
         Follow(core, "Podgląd");
         core.NewWindowRequested += (_, e) =>
         {
-            if (PopupWindow.IsPopup(e)) new PopupWindow(this, _env, e, _profile).Show(); // sign-in pop-ups keep their opener
+            if (PopupWindow.IsPopup(e)) new PopupWindow(this, _env, e, _profile, openInTab: _openInTab).Show(); // sign-in pop-ups keep their opener
             else { e.Handled = true; _openInTab(e.Uri); }
         };
         // Esc inside the page closes the preview (plain keys never reach WPF while the page has focus)
