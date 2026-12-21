@@ -329,6 +329,7 @@ public partial class MainWindow
         _env ??= CreateEnv();
         try { await wv.EnsureCoreWebView2Async(await _env); await PageShield.Attach(wv.CoreWebView2, await _env); } // panels get the tabs' protection
         catch (Exception) when (!_panelViews.ContainsKey(item.Def.Name)) { return; } // dropped while loading
+        KeepWindowOpen(wv); // a panel page that closes itself doesn't take Znatch with it
         var core = wv.CoreWebView2;
         core.Profile.PreferredColorScheme = App.Scheme;
         core.FaviconChanged += async (_, _) => { if (item.Def.Logo == null) item.Icon = await Favicon(core); };

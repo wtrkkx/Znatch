@@ -161,6 +161,20 @@ public partial class MainWindow : Window
     internal static IEnumerable<string> UrlArgs() => Environment.GetCommandLineArgs().Skip(1).Select(Cli.Target).OfType<string>();
     static bool HasUrlArgs() => UrlArgs().Any();
 
+    // The WPF WebView2 control closes the window it sits in when its page closes itself (window.close(), or a new
+    // tab that only downloaded a file). Tabs, panels and the chat preview sit in Znatch's own window, so that closed
+    // the whole browser: the control's handler comes off, and our own WindowCloseRequested closes just the tab.
+    // shortcut: reads CoreWebView2's private list of WindowCloseRequested handlers; the smoke test "a tab that closes
+    // itself" fails if an SDK update renames it
+    static readonly System.Reflection.FieldInfo? CloseHandlers =
+        typeof(CoreWebView2).GetField("privateWindowCloseRequested", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    internal static void KeepWindowOpen(IWebView2 wv)
+    {
+        if (wv.CoreWebView2 is not { } core || CloseHandlers?.GetValue(core) is not Delegate handlers) return;
+        foreach (var d in handlers.GetInvocationList())
+            if (d.Target?.GetType().Assembly == typeof(WebView2).Assembly) core.WindowCloseRequested -= (EventHandler<object>)d; // the control's own, not ours
+    }
+
     void OnClosing(object? sender, CancelEventArgs e)
     {
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemPreference; // static event: don't leak the window
@@ -308,6 +322,7 @@ public partial class MainWindow : Window
         }
         catch (Exception) when (t.View != wv) { return; } // tab closed while loading
         if (t.View != wv) return;
+        KeepWindowOpen(wv);
         Round(wv); // the HWND exists now
 
         var core = wv.CoreWebView2;

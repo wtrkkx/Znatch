@@ -593,6 +593,7 @@ public partial class MainWindow
         else if (CurrentSpace.ProfileName is { } p) o.ProfileName = p;
         try { await wv.EnsureCoreWebView2Async(env, o); }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return; } // closed meanwhile
+        KeepWindowOpen(wv); // the chat may sit in Znatch's window
         var core = wv.CoreWebView2;
         core.Profile.PreferredColorScheme = App.Scheme;
         await PageShield.Attach(core, env, CurrentSpace.Incognito); // the same ad and tracking protection as a tab

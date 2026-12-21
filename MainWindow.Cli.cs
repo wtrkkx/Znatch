@@ -45,15 +45,21 @@ public static class Cli
         {
             // no Znatch listening: start at once instead of waiting out the connect timeout
             if (!Directory.GetFiles(@"\\.\pipe\").Contains(@"\\.\pipe\" + Pipe, StringComparer.OrdinalIgnoreCase)) return false;
-            using var pipe = new NamedPipeClientStream(".", Pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            // not PipeOptions.CurrentUserOnly: started as admin (a link from an installer that runs elevated) .NET
+            // wants the pipe owned by the Administrators group and threw, which crashed that Znatch. The owner
+            // is checked by hand instead: you, or you as admin.
+            using var pipe = new NamedPipeClientStream(".", Pipe, PipeDirection.InOut, PipeOptions.None);
             pipe.Connect(400);
+            var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+            using (var me = WindowsIdentity.GetCurrent())
+                if (owner == null || owner != me.User && owner != me.Owner) return false;
             AllowSetForegroundWindow(-1); // the running Znatch may come to the front
             var w = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             var r = new StreamReader(pipe, leaveOpen: true);
             w.WriteLine(targets.Count == 0 ? "show" : "open " + string.Join(" ", targets));
             return r.ReadToEnd() is var reply && (reply.StartsWith("otwarto") || reply.StartsWith("pokazano"));
         }
-        catch (Exception ex) when (ex is TimeoutException or IOException) { return false; }
+        catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException) { return false; }
     }
 
     [System.Diagnostics.Conditional("DEBUG")]

@@ -347,6 +347,16 @@ public partial class MainWindow
             await Until(() => !Application.Current.Windows.OfType<PopupWindow>().Any(), 4000);
             Check("and closes when the site closes it", !Application.Current.Windows.OfType<PopupWindow>().Any());
 
+            // ---------- a tab that closes itself (window.close(), or a new tab that only downloaded a file) ----------
+            await c.ExecuteScriptAsync("window.__znTab = window.open('https://example.com/?selfclose')");
+            Tab? self = null;
+            await Until(() => (self = _tabs.FirstOrDefault(x => !x.Closing && ((x.Url ?? "").Contains("selfclose") || (x.View?.CoreWebView2?.Source ?? "").Contains("selfclose")))) is { View.CoreWebView2: not null }, 10000);
+            if (self?.View?.CoreWebView2 is { } selfCore) await selfCore.ExecuteScriptAsync("window.close()");
+            await Until(() => self?.Closing == true, 4000);
+            await Task.Delay(400);
+            Check($"a tab that closes itself goes alone, Znatch stays ({self != null})", self?.Closing == true && IsLoaded && IsVisible);
+            if (_active?.View?.CoreWebView2 != c && _tabs.FirstOrDefault(x => !x.Closing && x.View?.CoreWebView2 == c) is { } selfOpener) Activate(selfOpener);
+
             // ---------- a pop-up that is more than a sign-in (Gmail after the login) ----------
             async Task<PopupWindow?> Pop(string tag, string features)
             {
