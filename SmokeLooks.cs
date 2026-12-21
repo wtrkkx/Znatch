@@ -108,17 +108,19 @@ public partial class MainWindow
                 EndInput(); S.Folded = false; OnSettingsChanged(); await Task.Delay(300);
 
                 Note($"INFO {id}: fullscreen next"); _userFull = true; SetFullscreen(true); await Task.Delay(500);
-                Check($"{id}: fullscreen is only the page", !TopAddress.IsVisible && !BarLine.IsVisible && !StripCard.IsVisible && !RailCard.IsVisible && Host.Margin == new Thickness(0));
+                Check($"{id}: fullscreen is only the page", !TopAddress.IsVisible && !StripCard.IsVisible && !RailCard.IsVisible && Host.Margin == new Thickness(0));
                 _userFull = false; SetFullscreen(false); await Task.Delay(500);
             }
             if (only is not (null or "switch")) { Note("DONE"); return; }
-            S.Look = "b"; OnSettingsChanged();
-            NextLook(); await Task.Delay(300); Check("the shortcut goes to the next look", S.Look == "c" && Toast.IsOpen);
-            NextLook(); Check("and round to the classic one, its address in the sidebar", S.Look == "classic" && AddressBox.Parent == Strip && !TopAddress.IsVisible);
+            S.Look = "b"; Check("a dropped look (B) becomes A", L.Id == "a"); OnSettingsChanged();
+            NextLook(); await Task.Delay(300); Check("the shortcut goes from A to C", S.Look == "c" && Toast.IsOpen);
+            NextLook(); Check("and back to A", S.Look == "a" && AddressBox.Parent == TopAddress);
+            S.Look = "classic"; OnSettingsChanged(); Check("the classic look keeps its address in the sidebar", AddressBox.Parent == Strip && !TopAddress.IsVisible);
+            NextLook(); Check("from classic the shortcut goes to A", S.Look == "a");
             S.Look = "a"; OnSettingsChanged();
             var set = new SettingsWindow(this, OnSettingsChanged); set.Show(); await Task.Delay(700);
             ShotOf(set, "ui-look-settings.png");
-            set.LookList.SelectedIndex = 3; await Task.Delay(400);
+            set.LookList.SelectedIndex = 2; await Task.Delay(400);
             Check("settings switch the look", S.Look == "c" && _look == "c");
             set.Close();
             Note("DONE");

@@ -5,10 +5,8 @@ using System.Windows.Media;
 namespace Znatch;
 
 // start screen: a most-visited tile
-public record SiteTile(string Title, string Url, string Mono, ImageSource? Icon, string Page = "")
+public record SiteTile(string Title, string Url, string Mono, ImageSource? Icon)
 {
-    public string Name => Page.Length > 0 ? Page : Title; // as a row: the page's title, its site at the right
-    public string Place => MainWindow.HostOf(Url);
     public Visibility IconVisibility => Icon == null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility NoIconVisibility => Icon == null ? Visibility.Visible : Visibility.Collapsed;
 }

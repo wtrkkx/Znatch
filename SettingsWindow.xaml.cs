@@ -36,7 +36,7 @@ public partial class SettingsWindow : Window
         Layout.SelectedIndex = s.LayoutIndex;
         LookList.ItemsSource = Look.All;
         LookList.SelectedItem = Look.Current;
-        LookNote.Text = $"A: pasek z adresem nad stroną. B: bez odstępów, więcej strony. C: osobne karty. Następny wygląd: {(Commands.KeyOf("look") is { Length: > 0 } k ? k : "bez skrótu")}.";
+        LookNote.Text = $"A: pasek z adresem nad stroną. C: osobne karty, adres w pasku bocznym. Przełącz A i C: {(Commands.KeyOf("look") is { Length: > 0 } k ? k : "bez skrótu")}.";
         var themes = new ListCollectionView(App.Themes.ToList());
         themes.GroupDescriptions.Add(new PropertyGroupDescription("Value.Group"));
         Theme.ItemsSource = themes;

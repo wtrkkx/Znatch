@@ -1,12 +1,11 @@
 namespace Znatch;
 
-// The four looks of the window: the classic one and three redesigns to compare (F8, or Settings → Wygląd).
+// The looks of the window: the classic one and two redesigns to compare (F8 flips between those, or Settings → Wygląd).
 // A look is only measurements and a few switches; the layouts (left, floating, top, icons only, split, panels)
 // are the same code for all of them. Colours that differ are set in App.ApplyTheme.
 public sealed record Look(string Id, string Name)
 {
     public bool Toolbar { get; init; } // the address, back, forward and reload in a row above the page
-    public bool Edge { get; init; }    // no gaps or corners: hairlines between the parts, the page fills the rest
     public bool Cards { get; init; }   // the tab bar and the panel rail are cards of their own
     public bool Classic => Id == "classic";
 
@@ -38,11 +37,6 @@ public sealed record Look(string Id, string Name)
             Toolbar = true, Band = 48, TopStrip = 46, CapTop = 6, Gap = 8, Side = 8, Page = 11, Panel = 11,
             TabH = 32, TabR = 8, TopTabH = 32, TopTabR = 8, TopPad = 6, Narrow = 62, Min = 200, Max = 260, BrandX = 20, Field = 8, Button = 8,
         },
-        new("b", "B · Na styk")
-        {
-            Toolbar = true, Edge = true, Band = 36, TopStrip = 36, CapTop = 0, Gap = 0, Side = 0, Page = 0, Panel = 0, Split = 6,
-            TabH = 28, TabR = 0, TopTabH = 36, TopTabR = 0, TopPad = 0, Narrow = 46, Min = 184, Max = 240, BrandX = 11, Field = 0, Button = 4,
-        },
         new("c", "C · Karty")
         {
             Cards = true, Side = 8, Page = 15, Panel = 15, Split = 10,
@@ -50,6 +44,6 @@ public sealed record Look(string Id, string Name)
         },
     ];
 
-    public static Look Current => All.FirstOrDefault(l => l.Id == Settings.Current.Look) ?? All[0];
-    public static Look Next => All[(Array.IndexOf(All, Current) + 1) % All.Length];
+    public static Look Current => All.FirstOrDefault(l => l.Id == Settings.Current.Look) ?? All[1]; // an unknown one (B was dropped) is A
+    public static Look Next => Current.Id == "a" ? All[2] : All[1];
 }

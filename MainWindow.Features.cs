@@ -115,13 +115,13 @@ public partial class MainWindow
         [.. History.Recent("", 5000)
             .Where(v => Uri.TryCreate(v.Url, UriKind.Absolute, out _))
             .GroupBy(v => HostOf(v.Url))
-            .Select(g => (Host: g.Key, Score: g.Sum(History.Frecency), Top: g.OrderByDescending(History.Frecency).First()))
+            .Select(g => (Host: g.Key, Score: g.Sum(History.Frecency), Url: g.OrderByDescending(History.Frecency).First().Url))
             .Where(x => x.Host.Length > 0)
             .OrderByDescending(x => x.Score)
             .Take(8)
-            .Select(x => new SiteTile(x.Host, x.Top.Url, char.ToUpperInvariant(x.Host[0]).ToString(), Logos.Site(x.Host), x.Top.Title))];
+            .Select(x => new SiteTile(x.Host, x.Url, char.ToUpperInvariant(x.Host[0]).ToString(), Logos.Site(x.Host)))];
 
-    internal static string HostOf(string url)
+    static string HostOf(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return "";
         var h = u.Host;

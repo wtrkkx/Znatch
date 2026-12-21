@@ -9,9 +9,6 @@ namespace Znatch;
 public sealed record SideMark(Bookmark Mark, ImageSource? Icon)
 {
     public string Title => Mark.Title;
-    public string Name => Mark.Title;
-    public string Place => MainWindow.HostOf(Url);
-    public string Mono => Letter;
     public string Url => Mark.Url;
     public Visibility IconVisibility => Icon == null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility NoIconVisibility => Icon == null ? Visibility.Visible : Visibility.Collapsed;

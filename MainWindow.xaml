@@ -441,46 +441,6 @@
             </Button>
         </DataTemplate>
 
-        <!-- look B: a line per page, its site at the right -->
-        <Style x:Key="LineRow" TargetType="Button">
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
-            <Setter Property="ToolTip" Value="{Binding Url}" />
-            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="B" Height="30" Background="Transparent" BorderBrush="{DynamicResource ZStroke}" BorderThickness="0,0,0,1">
-                            <DockPanel>
-                                <Grid DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0">
-                                    <Border CornerRadius="3" Background="{DynamicResource ZHover}" Visibility="{Binding NoIconVisibility}">
-                                        <TextBlock Text="{Binding Mono}" FontSize="9.5" FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Border>
-                                    <Image Source="{Binding Icon}" Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
-                                </Grid>
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding Place}" FontSize="12" Foreground="{DynamicResource ZMuted}" Margin="16,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <DataTemplate x:Key="SiteLine" DataType="{x:Type local:SiteTile}">
-            <Button Style="{StaticResource LineRow}" Click="OnSiteTile" />
-        </DataTemplate>
-        <DataTemplate x:Key="MarkLine" DataType="{x:Type local:SideMark}">
-            <Button Style="{StaticResource LineRow}" Click="OnMarkClick" ContextMenuOpening="OnMarkMenu">
-                <Button.ContextMenu><ContextMenu /></Button.ContextMenu>
-            </Button>
-        </DataTemplate>
-
         <!-- side panel rail button (Opera GX style): monogram until the site's icon arrives; accent marker when open -->
         <DataTemplate x:Key="RailTemplate" DataType="{x:Type local:RailItem}">
             <Grid Height="46" Width="52">
@@ -1142,8 +1102,6 @@
                 </ScrollViewer>
             </DockPanel>
 
-            <Border x:Name="StripLine" DockPanel.Dock="Left" Width="Auto" MinWidth="1" MinHeight="1" Background="{DynamicResource ZStroke}" Visibility="Collapsed" />
-
             <!-- side panel rail (right edge): AI, messengers, music, your own sites -->
             <DockPanel x:Name="Rail" DockPanel.Dock="Right" Width="52">
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,8">
@@ -1154,8 +1112,6 @@
                     <ItemsControl x:Name="RailList" ItemTemplate="{StaticResource RailTemplate}" Focusable="False" Margin="0,2,0,0" />
                 </ScrollViewer>
             </DockPanel>
-
-            <Border x:Name="RailLine" DockPanel.Dock="Right" Width="1" Background="{DynamicResource ZStroke}" Visibility="Collapsed" />
 
             <!-- the open panel: a rounded card that slides out next to the page -->
             <Grid x:Name="PanelHost" DockPanel.Dock="Right" Width="0" ClipToBounds="True">
@@ -1405,8 +1361,7 @@
         </DockPanel>
 
         <!-- a narrow sidebar (icons only) has no room for the address: it moves up here, above the page -->
-        <!-- looks A and B: a toolbar, there in every layout -->
-        <Border x:Name="BarLine" Height="1" VerticalAlignment="Top" Background="{DynamicResource ZStroke}" Visibility="Collapsed" />
+        <!-- look A: a toolbar, there in every layout -->
         <DockPanel x:Name="TopAddress" VerticalAlignment="Top" Visibility="Collapsed">
             <StackPanel x:Name="NavButtons" DockPanel.Dock="Left" Orientation="Horizontal" Visibility="Collapsed">
                 <Button x:Name="NavBack" Content="&#xE72B;" Style="{StaticResource Ghost}" Click="OnNavBack" ToolTip="Wstecz" AutomationProperties.Name="Wstecz" />

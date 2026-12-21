@@ -67,7 +67,7 @@ public static class Commands
         new("split", "Widok", "Podziel widok", "Ctrl+Alt+N"),
         new("split-next", "Widok", "Następna strona w podziale", "Ctrl+Alt+]"),
         new("split-prev", "Widok", "Poprzednia strona w podziale", "Ctrl+Alt+["),
-        new("look", "Widok", "Następny wygląd (klasyczny, A, B, C)", "F8"),
+        new("look", "Widok", "Zmień wygląd (A albo C)", "F8"),
         new("fullscreen", "Widok", "Pełny ekran", "F11"),
         new("settings", "Widok", "Ustawienia", "Ctrl+,"),
 

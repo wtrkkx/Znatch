@@ -1081,7 +1081,7 @@ public partial class MainWindow : Window
         DockPanel.SetDock(Brand, top ? Dock.Left : Dock.Top);
         Brand.Height = top ? double.NaN : L.Band;
         double logo = Tiny && !L.Classic ? (L.Narrow - 18) / 2 : L.BrandX;
-        Brand.Margin = top ? new Thickness(L.Edge ? 12 : 18, 0, 12, 0) : new Thickness(logo, 0, 0, Line);
+        Brand.Margin = top ? new Thickness(18, 0, 12, 0) : new Thickness(logo, 0, 0, 0);
         BrandText.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
 
         DockPanel.SetDock(AddressBox, top ? Dock.Right : Dock.Top);
@@ -1096,7 +1096,7 @@ public partial class MainWindow : Window
         // (C's bar is a card, away from the edge)
         bool edge = top && WindowState == WindowState.Maximized && !_full && !L.Cards;
         double pad = L.TopPad, upper = edge ? 0 : pad;
-        PinnedList.Margin = top ? new Thickness(0, upper, 4, pad) : new Thickness(L.Side, 0, L.Side, L.Edge ? 0 : 6);
+        PinnedList.Margin = top ? new Thickness(0, upper, 4, pad) : new Thickness(L.Side, 0, L.Side, 6);
 
         // the layout button shows where the tabs are: dock-left glyph, turned 90° = dock-top (follows through)
         var turn = (RotateTransform)LayoutBtn.RenderTransform;
@@ -1104,11 +1104,11 @@ public partial class MainWindow : Window
         turn.Angle = top ? 90 : 0;
 
         DockPanel.SetDock(MarksBox, Dock.Top);
-        MarksBox.Margin = new Thickness(L.Side, 0, L.Side, L.Edge ? 0 : 6);
+        MarksBox.Margin = new Thickness(L.Side, 0, L.Side, 6);
         BuildMarks();
         // "Nowa karta" sits right after the last tab: a full-width row on the left, an icon pill on top
         DockPanel.SetDock(NewTabRow, top ? Dock.Right : Dock.Top);
-        NewTabRow.Margin = top ? new Thickness(0, upper, 4, pad) : L.Classic ? new Thickness(10, 0, 10, 2) : new Thickness(L.Side, 0, L.Side, L.Edge ? 0 : 1);
+        NewTabRow.Margin = top ? new Thickness(0, upper, 4, pad) : L.Classic ? new Thickness(10, 0, 10, 2) : new Thickness(L.Side, 0, L.Side, 1);
         NewTabText.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
         NewTabRow.Width = top ? 40 : double.NaN;
         // customization: each piece of chrome can be switched off
@@ -1123,14 +1123,14 @@ public partial class MainWindow : Window
         Resources["TabW"] = top ? 198.0 : double.NaN; // on the Root, so the close fold shrinks the whole slot
         TabScroll.HorizontalScrollBarVisibility = top ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
         TabScroll.VerticalScrollBarVisibility = top ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        TabScroll.Margin = top ? new Thickness(L.Edge ? 0 : 2, upper, 4, pad) : new Thickness(L.Side, 0, L.Side, 0);
+        TabScroll.Margin = top ? new Thickness(2, upper, 4, pad) : new Thickness(L.Side, 0, L.Side, 0);
 
         // tabs on top are rounded squares; in the sidebar, rounded rows with an accent marker
         double dense = S.Compact ? 6 : 0;
         Resources["TabH"] = Math.Max(24, top ? L.TopTabH + (edge ? pad : -dense) : L.TabH - dense);
         Resources["TabInset"] = new Thickness(0, edge ? pad : 0, 0, 0);
         Resources["TabR"] = new CornerRadius(top ? L.TopTabR : L.TabR); // rounded squares, not pills
-        Resources["TabGap"] = L.Classic ? new Thickness(1) : L.Edge ? new Thickness(0) : top ? new Thickness(1) : new Thickness(0, 1, 0, 1);
+        Resources["TabGap"] = L.Classic || top ? new Thickness(1) : new Thickness(0, 1, 0, 1);
         Resources["PillVis"] = top ? Visibility.Collapsed : Visibility.Visible;
         Resources["MarkVis"] = Vis(!top && L.Classic); // the accent marker; elsewhere the lighter row says it
         // icons only: every tab draws as a tile, the two buttons stack
@@ -1187,26 +1187,19 @@ public partial class MainWindow : Window
         Strip.Visibility = visible || floatOut ? Visibility.Visible : Visibility.Collapsed;
         bool topStrip = S.TopTabs && visible;
         bool rail = S.RailVisible && !_full;
-        double topGap = _full ? 0 : topStrip ? (L.Toolbar ? L.Band + Line : L.Cards ? L.Gap : 0) : L.Band + Line;
-        // B has no gaps, but a page is a window of its own and would cover the edge you resize by: keep a sliver of it
-        double gap = !L.Edge ? L.Gap : WindowState == WindowState.Maximized ? 0 : 4;
+        double topGap = _full ? 0 : topStrip ? (L.Toolbar ? L.Band : L.Cards ? L.Gap : 0) : L.Band;
+        double gap = L.Gap;
         Host.Margin = _full ? new Thickness(0)
             : new Thickness(topStrip || !visible || L.Cards ? gap : 0, topGap, rail ? 0 : gap, gap);
         Rail.Visibility = Vis(rail);
         Rail.Margin = L.Cards ? new Thickness(gap, topGap, gap, gap) : new Thickness(0, topGap, 0, 0);
         PanelHost.Margin = new Thickness(0, topGap, 0, _full ? 0 : gap);
         PanelHost.Visibility = _full ? Visibility.Collapsed : Visibility.Visible;
-        // C's cards, B's hairlines
+        // C's cards
         StripCard.Visibility = Vis(L.Cards && visible);
         StripCard.Margin = Strip.Margin;
         RailCard.Visibility = Vis(L.Cards && rail);
         RailCard.Margin = Rail.Margin;
-        DockPanel.SetDock(StripLine, S.TopTabs ? Dock.Top : Dock.Left);
-        StripLine.Visibility = Vis(L.Edge && visible);
-        RailLine.Visibility = Vis(L.Edge && rail);
-        RailLine.Margin = new Thickness(0, topGap, 0, 0);
-        BarLine.Visibility = Vis(L.Edge && !_full);
-        BarLine.Margin = new Thickness(visible && !S.TopTabs && !S.ShowBrand ? Strip.Width : 0, topGap - 1 + (topStrip ? L.TopStrip + 1 : 0), 0, 0);
         if (_chrome != null) _chrome.CaptionHeight = topStrip ? L.TopStrip + Strip.Margin.Top : L.Band;
         PlaceCaption();
     }
@@ -1340,7 +1333,7 @@ public partial class MainWindow : Window
         TopAddress.Visibility = Vis(up && !_full);
         NavButtons.Visibility = Vis(L.Toolbar);
         if (!up) return;
-        AddressBox.Margin = new Thickness(L.Toolbar && !L.Edge ? 6 : 0, 0, 0, 0);
+        AddressBox.Margin = new Thickness(L.Toolbar ? 6 : 0, 0, 0, 0);
         PlaceToolbar();
     }
 

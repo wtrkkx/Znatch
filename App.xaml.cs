@@ -182,11 +182,11 @@ public partial class App : Application
         // (the classic look; the others draw one flat hairline)
         r["ZEdge"] = look.Classic ? Rim(textC, Dark) : Solid(textC, Dark ? 0.09 : 0.12);
 
-        // what a look colours its own way. B: the chrome is a step above the page, the page takes the background
-        r["ZChrome"] = Solid(look.Edge && Dark ? CardColor : t.Bg);
-        r["ZPage"] = Solid(look.Edge && Dark ? t.Bg : CardColor);
-        r["AddrBg"] = look.Edge ? Brushes.Transparent : r["ZField"];
-        r["TabTile"] = look.Edge ? Brushes.Transparent : r[look.Classic ? "ZField" : "ZHover"];
+        // what a look colours its own way
+        r["ZChrome"] = Solid(t.Bg);
+        r["ZPage"] = Solid(CardColor);
+        r["AddrBg"] = r["ZField"];
+        r["TabTile"] = r[look.Classic ? "ZField" : "ZHover"];
         // the tab on screen: in a light theme it is white, which C's white card would swallow
         r["TabOn"] = look.Cards && !Dark ? Solid(textC, 0.09) : r["ZActive"];
         r["TabInk"] = look.Classic ? r["ZText"] : r["ZMuted"]; // titles of tabs not on screen

@@ -33,7 +33,7 @@ public static class BrowserGuide
             - Strona: tryb czytania, ciemny tryb dla jednej strony, ukrywanie elementów, wideo w okienku, zrzut ekranu strony, zapytaj AI o zaznaczenie.
             - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku (Shift+klik), okienka logowania nad stroną.
               Podgląd i okienko logowania zamienia w zwykłą kartę przycisk „Otwórz w karcie” albo Ctrl+Enter.
-            - Wygląd okna: cztery do wyboru (klasyczny, A · Pasek, B · Na styk, C · Karty) w Ustawienia → Wygląd albo skrótem.
+            - Wygląd okna: trzy do wyboru (klasyczny, A · Pasek, C · Karty) w Ustawienia → Wygląd albo skrótem.
             - Wygląd: motywy wbudowane i własne (Ustawienia → Wygląd → „+”), Dostosuj: każdy element interfejsu da się wyłączyć.
             - Ustawienia: import zakładek i historii z innej przeglądarki, kopie zapasowe i eksport ustawień, rozszerzenia Chrome, ustaw jako domyślną przeglądarkę.
             - Rozszerzenia: przycisk z puzzlem albo wpisz znatch://extensions w pasek adresu. Dodawanie ze sklepu Chrome (pasek „Dodaj do Znatch”)
