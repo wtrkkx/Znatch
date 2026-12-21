@@ -58,6 +58,45 @@ public static partial class Extensions
         return (int)start;
     }
 
+    // An extension from a file you picked (.zip, or a .crx saved from somewhere): unpacked into a staging folder
+    // next to the others, the manifest's own folder picked out (zips often wrap everything in one folder).
+    // Nothing is installed here: the caller asks you first, then moves it to its place.
+    public static (string Staging, ExtInfo Info) Unpack(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        int start = bytes.Length > 4 && bytes[0] == 'C' && bytes[1] == 'r' && bytes[2] == '2' && bytes[3] == '4' ? ZipStart(bytes) : 0;
+        Directory.CreateDirectory(Dir);
+        var staging = Path.Combine(Dir, "plik.new-" + Guid.NewGuid().ToString("N")[..8]);
+        var tmp = staging + ".zip";
+        try
+        {
+            using (var zip = new ZipArchive(new MemoryStream(bytes, start, bytes.Length - start), ZipArchiveMode.Read))
+            {
+                // a zip bomb doesn't get to fill the disk
+                if (zip.Entries.Sum(e => e.Length) > 300L * 1024 * 1024) throw new InvalidDataException("Archiwum po rozpakowaniu ma ponad 300 MB");
+                zip.ExtractToDirectory(tmp); // refuses entries that point outside the folder
+            }
+            var manifest = Directory.GetFiles(tmp, "manifest.json", SearchOption.AllDirectories)
+                               .OrderBy(p => p.Count(ch => ch == Path.DirectorySeparatorChar)).FirstOrDefault()
+                           ?? throw new InvalidDataException("W archiwum nie ma manifest.json: to nie jest rozszerzenie Chrome");
+            Directory.Move(Path.GetDirectoryName(manifest)!, staging);
+        }
+        finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
+        try { return (staging, Read(staging)); }
+        catch { Directory.Delete(staging, true); throw; }
+    }
+
+    // where an extension from a file lives: one folder per file name, so a newer zip of it replaces the old one
+    public static string FileFolder(string file)
+    {
+        var n = Regex.Replace(Path.GetFileNameWithoutExtension(file), @"[^\w.-]+", "_").Trim('.', '_');
+        return Path.Combine(Dir, "plik-" + (n.Length > 0 ? n : "rozszerzenie"));
+    }
+
+    // znatch://extensions (and the edge:// and chrome:// names people know): Znatch's own extensions card
+    public static bool IsPage(string url) =>
+        Regex.IsMatch(url.Trim(), @"^(znatch|edge|chrome)://extensions/?$", RegexOptions.IgnoreCase);
+
     public static ExtInfo Read(string folder)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));

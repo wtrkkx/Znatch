@@ -164,6 +164,44 @@ public partial class MainWindow
             Check($"an extension installs into the browser ({ext?.Name ?? "none"})", ext?.Name == "Znatch test" && ext.IsEnabled);
             c.Reload(); await Until(() => !t.Loading, 8000); await Task.Delay(800);
             Check("the extension runs on its pages", await c.ExecuteScriptAsync("document.documentElement.dataset.znExt || ''") == "\"1\"");
+
+            // ---------- an extension from a .zip (wrapped in a folder, as zips usually are) and a .crx ----------
+            var zipFile = Path.Combine(Store.Dir, "Znatch Zip Test.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(zipFile, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                void Put(string name, string text) { using var w = new StreamWriter(z.CreateEntry(name).Open()); w.Write(text); }
+                Put("znatch-zip-1.0/manifest.json", "{\"manifest_version\":3,\"name\":\"Znatch zip\",\"version\":\"1.0\",\"permissions\":[\"tabs\"]}");
+                Put("znatch-zip-1.0/README.txt", "test");
+            }
+            var (zipStage, zipInfo) = Extensions.Unpack(zipFile);
+            Check($"a .zip extension is unpacked from its folder ({zipInfo.Name})", zipInfo.Name == "Znatch zip" && File.Exists(Path.Combine(zipStage, "manifest.json")) && Extensions.Explain(zipInfo.Permissions).Count == 1);
+            var crxFile = Path.ChangeExtension(zipFile, ".crx");
+            File.WriteAllBytes(crxFile, [.. new byte[] { (byte)'C', (byte)'r', (byte)'2', (byte)'4', 3, 0, 0, 0, 2, 0, 0, 0, 9, 9 }, .. File.ReadAllBytes(zipFile)]);
+            var (crxStage, crxInfo) = Extensions.Unpack(crxFile);
+            Check("and a .crx too", crxInfo.Name == "Znatch zip");
+            Directory.Delete(crxStage, true);
+            var notExt = Path.Combine(Store.Dir, "nie-rozszerzenie.zip");
+            using (var z = System.IO.Compression.ZipFile.Open(notExt, System.IO.Compression.ZipArchiveMode.Create)) z.CreateEntry("zdjecie.txt");
+            bool refused = false;
+            try { Extensions.Unpack(notExt); } catch (InvalidDataException) { refused = true; }
+            Check("a zip without manifest.json is refused", refused);
+            var zipFolder = Extensions.FileFolder(zipFile);
+            bool added = await AddFromFile(zipStage, zipFolder, zipInfo);
+            var zipExts = await WithMainProfile(p => p.GetBrowserExtensionsAsync()) ?? [];
+            Check($"and installs after the yes ({Path.GetFileName(zipFolder)})", added && zipExts.Any(x => x.Name == "Znatch zip") && !Directory.Exists(zipStage));
+            var (zipAgain, againInfo) = Extensions.Unpack(zipFile);
+            await AddFromFile(zipAgain, zipFolder, againInfo);
+            zipExts = await WithMainProfile(p => p.GetBrowserExtensionsAsync()) ?? [];
+            Check("the same zip again replaces it (no double)", zipExts.Count(x => x.Name == "Znatch zip") == 1);
+            foreach (var x in zipExts.Where(x => x.Name == "Znatch zip")) { await x.RemoveAsync(); S.ExtensionFolders.Remove(x.Id); }
+            S.Save();
+
+            Check("znatch://extensions is Znatch's own page", Extensions.IsPage("znatch://extensions") && Extensions.IsPage(" EDGE://Extensions/ ")
+                && !Extensions.IsPage("znatch://extensionsx") && !Extensions.IsPage("https://extensions.example"));
+            Check("and opens the extensions card", OpensInternal("znatch://extensions"));
+            await Until(() => _extMenu?.IsOpen == true, 3000);
+            Check("the card is open", _extMenu?.IsOpen == true);
+            if (_extMenu != null) _extMenu.IsOpen = false;
             Go(t, "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh");
             await Until(() => _storeBar is { IsOpen: true }, 10000);
             log.Add($"INFO store page: {t.Url} · bar {(_storeBar?.IsOpen == true ? "open" : "closed")} · active window {IsActive} · id {Extensions.StoreId(t.Url) ?? "none"}");

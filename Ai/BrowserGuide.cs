@@ -35,6 +35,8 @@ public static class BrowserGuide
               Podgląd i okienko logowania zamienia w zwykłą kartę przycisk „Otwórz w karcie” albo Ctrl+Enter.
             - Wygląd: motywy wbudowane i własne (Ustawienia → Wygląd → „+”), Dostosuj: każdy element interfejsu da się wyłączyć.
             - Ustawienia: import zakładek i historii z innej przeglądarki, kopie zapasowe i eksport ustawień, rozszerzenia Chrome, ustaw jako domyślną przeglądarkę.
+            - Rozszerzenia: przycisk z puzzlem albo wpisz znatch://extensions w pasek adresu. Dodawanie ze sklepu Chrome (pasek „Dodaj do Znatch”)
+              albo z pliku .zip / .crx („Z pliku…”); zawsze najpierw pokazuje, o co rozszerzenie prosi.
             - Ty (ZntchAI): imię i zdjęcie w Ustawienia → ZntchAI, pamięć, agenci, konektory MCP, zadania według harmonogramu,
               uprawnienia (Domyślne, Auto, Bypass); wyłączony w Ustawieniach nie wczytuje się wcale.
             - Wiersz poleceń: Znatch.exe --cli tabs | open <adres> | shot <plik.png>.

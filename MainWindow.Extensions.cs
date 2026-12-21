@@ -146,6 +146,68 @@ public partial class MainWindow
 
     void UpdateStoreBarAfter() { _storeBarFor = null; UpdateStoreBar(); }
 
+    // ---------- from a file: a .zip or .crx you have ----------
+
+    void PickExtensionFile()
+    {
+        if (_extMenu != null) _extMenu.IsOpen = false;
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Rozszerzenie z pliku", Filter = "Rozszerzenia Chrome (*.zip;*.crx)|*.zip;*.crx" };
+        if (dlg.ShowDialog(this) == true) InstallFromFile(dlg.FileName);
+    }
+
+    void InstallFromFile(string file)
+    {
+        string staging;
+        ExtInfo info;
+        try { (staging, info) = Extensions.Unpack(file); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            ShowStoreBar("To nie jest rozszerzenie, które Znatch umie dodać", ex.Message, ("Zamknij", HideStoreBar));
+            return;
+        }
+        // the same question as for the store: nothing runs until you say so
+        var asks = Extensions.Explain(info.Permissions);
+        var note = $"Z pliku {Path.GetFileName(file)} · wersja {info.Version}";
+        ShowStoreBar($"Dodać „{info.Name}”?", asks.Count == 0 ? note + " · nie prosi o dostęp do Twoich danych" : note + " · spoza sklepu, sprawdź, skąd jest · będzie mogło:",
+                     ("Dodaj rozszerzenie", async () => { if (await AddFromFile(staging, Extensions.FileFolder(file), info)) { HideStoreBar(); ShowToast("", $"Dodano „{info.Name}” · przycisk z puzzlem"); } }),
+                     ("Anuluj", () => { TryDelete(staging); HideStoreBar(); }), asks);
+    }
+
+    // after your yes: the older copy from the same file goes, the new one takes its folder and is installed
+    internal async Task<bool> AddFromFile(string staging, string folder, ExtInfo info)
+    {
+        try
+        {
+            var have = await WithMainProfile(p => p.GetBrowserExtensionsAsync()) ?? [];
+            foreach (var old in have.Where(x => S.ExtensionFolders.TryGetValue(x.Id, out var f) && f == folder))
+            {
+                await old.RemoveAsync();
+                S.ExtensionFolders.Remove(old.Id);
+            }
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.Move(staging, folder);
+            var ext = await WithMainProfile(p => p.AddBrowserExtensionAsync(folder)) ?? throw new InvalidOperationException("brak profilu");
+            S.ExtensionFolders[ext.Id] = folder;
+            S.Save();
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            TryDelete(staging);
+            ShowStoreBar("Znatch nie może uruchomić tego rozszerzenia", ex.Message, ("Zamknij", HideStoreBar));
+            return false;
+        }
+    }
+
+    // znatch://extensions typed in the address bar: the card, not a page
+    internal bool OpensInternal(string url)
+    {
+        if (!Extensions.IsPage(url)) return false;
+        if (_extMenu != null) _extMenu.IsOpen = false;
+        Dispatcher.InvokeAsync(OpenExtensions, System.Windows.Threading.DispatcherPriority.Input); // after the address bar lets go of the focus
+        return true;
+    }
+
     static void TryDelete(string folder)
     {
         try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -167,6 +229,11 @@ public partial class MainWindow
         var store = PillButton("Chrome Web Store", () => { _extMenu!.IsOpen = false; Open("https://chromewebstore.google.com/"); });
         DockPanel.SetDock(store, Dock.Right);
         head.Children.Add(store);
+        var fromFile = PillButton("Z pliku…", PickExtensionFile);
+        fromFile.ToolTip = "Rozszerzenie z pliku .zip albo .crx";
+        fromFile.Margin = new Thickness(0, 0, 6, 0);
+        DockPanel.SetDock(fromFile, Dock.Right);
+        head.Children.Add(fromFile);
         head.Children.Add(new TextBlock { Text = "Rozszerzenia", Style = (Style)FindResource("Heading"), FontSize = 24, VerticalAlignment = VerticalAlignment.Center });
         body.Children.Add(head);
         if (list.Count == 0)
@@ -210,7 +277,9 @@ public partial class MainWindow
         ((TextBlock)body.Children[^1]).Margin = new Thickness(0, 12, 0, 0);
 
         _extMenu ??= CardPopup(ExtBtn, PlacementMode.Bottom, 360, staysOpen: false);
-        _extMenu.Placement = S.TopTabs ? PlacementMode.Bottom : PlacementMode.Top;
+        // a hidden puzzle button (narrow window, top tabs): the card opens in the middle of the page instead
+        _extMenu.PlacementTarget = ExtBtn.IsVisible ? ExtBtn : Host;
+        _extMenu.Placement = !ExtBtn.IsVisible ? PlacementMode.Center : S.TopTabs ? PlacementMode.Bottom : PlacementMode.Top;
         ((Border)_extMenu.Child).Child = body;
         _extMenu.IsOpen = true;
         PopIn((Border)_extMenu.Child);

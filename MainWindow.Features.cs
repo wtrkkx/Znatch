@@ -223,6 +223,7 @@ public partial class MainWindow
     async void GoFromStart(string? url)
     {
         if (url == null) return;
+        if (OpensInternal(url)) { StartInput.Clear(); return; }
         if (_wantTor && await Tor.FindPortAsync() == 0)
         {
             ShowToast("\uE7BA", "Tor nie działa · włącz Tor Browser albo usługę tor", shake: true);

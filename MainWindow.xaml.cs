@@ -1608,7 +1608,7 @@ public partial class MainWindow : Window
         EndInput();
         if (pick?.Tab is { } tab) { Activate(tab); return; }
         var url = pick?.Url ?? (mode == Mode.FindTab ? null : Omnibox.Resolve(text));
-        if (url == null) return;
+        if (url == null || OpensInternal(url)) return;
         if (mode is Mode.NewTab or Mode.NewPrivate || _active == null) Open(url, mode == Mode.NewPrivate);
         else { Go(_active, url); _active.View?.Focus(); }
     }
