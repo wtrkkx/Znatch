@@ -56,6 +56,7 @@ public partial class MainWindow
         StartModes.Visibility = Vis(S.StartShowModes);
         TopSitesBox.Visibility = Vis(S.StartShowTopSites && sites.Count > 0);
         BookmarksBox.Visibility = Vis(S.StartShowBookmarks && marks.Count > 0);
+        PlaceStartColumns();
     }
 
     static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
@@ -114,13 +115,13 @@ public partial class MainWindow
         [.. History.Recent("", 5000)
             .Where(v => Uri.TryCreate(v.Url, UriKind.Absolute, out _))
             .GroupBy(v => HostOf(v.Url))
-            .Select(g => (Host: g.Key, Score: g.Sum(History.Frecency), Url: g.OrderByDescending(History.Frecency).First().Url))
+            .Select(g => (Host: g.Key, Score: g.Sum(History.Frecency), Top: g.OrderByDescending(History.Frecency).First()))
             .Where(x => x.Host.Length > 0)
             .OrderByDescending(x => x.Score)
             .Take(8)
-            .Select(x => new SiteTile(x.Host, x.Url, char.ToUpperInvariant(x.Host[0]).ToString(), Logos.Site(x.Host)))];
+            .Select(x => new SiteTile(x.Host, x.Top.Url, char.ToUpperInvariant(x.Host[0]).ToString(), Logos.Site(x.Host), x.Top.Title))];
 
-    static string HostOf(string url)
+    internal static string HostOf(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return "";
         var h = u.Host;
@@ -325,7 +326,7 @@ public partial class MainWindow
         var wv = new WebView2 { DefaultBackgroundColor = CardColor() };
         _panelViews[item.Def.Name] = (wv, DateTime.MaxValue);
         PanelView.Children.Add(wv);
-        wv.SizeChanged += (_, _) => Round(wv, 12);
+        wv.SizeChanged += (_, _) => Round(wv, L.Panel);
         _env ??= CreateEnv();
         try { await wv.EnsureCoreWebView2Async(await _env); await PageShield.Attach(wv.CoreWebView2, await _env); } // panels get the tabs' protection
         catch (Exception) when (!_panelViews.ContainsKey(item.Def.Name)) { return; } // dropped while loading
@@ -339,10 +340,10 @@ public partial class MainWindow
             if (PopupWindow.IsPopup(e)) new PopupWindow(this, _env, e).Show();
             else { e.Handled = true; Open(e.Uri); } // links from a panel open as tabs
         };
-        if (_panelAsk.Remove(item.Def.Name, out var ask)) { GoAndSend(core, ask.Url, ask.Prompt); Round(wv, 12); wv.Focus(); return; }
+        if (_panelAsk.Remove(item.Def.Name, out var ask)) { GoAndSend(core, ask.Url, ask.Prompt); Round(wv, L.Panel); wv.Focus(); return; }
         try { core.Navigate(navigateTo ?? item.Def.Url); }
         catch (ArgumentException) { ShowToast("\uE7BA", $"Nieprawidłowy adres panelu {item.Def.Name}", shake: true); }
-        Round(wv, 12);
+        Round(wv, L.Panel);
         wv.Focus();
     }
 
@@ -497,7 +498,7 @@ public partial class MainWindow
     static readonly HashSet<string> FromPeek =
     [
         "new-tab", "private", "tor", "private-space", "reopen", "find-tab", "next-tab", "prev-tab", "next-space", "prev-space",
-        "address", "history", "downloads", "paste-go", "settings", "assistant", "panel", "split", "layout", "sidebar", "fold",
+        "address", "history", "downloads", "paste-go", "settings", "assistant", "panel", "split", "look", "layout", "sidebar", "fold",
     ];
 
     internal bool CardKey(Window card, KeyEventArgs e)

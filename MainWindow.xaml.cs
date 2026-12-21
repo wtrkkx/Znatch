@@ -102,6 +102,7 @@ public partial class MainWindow : Window
     {
 #if DEBUG
         if (Environment.GetCommandLineArgs().Contains("--smoke")) { _ = Smoke(); return; }
+        if (Environment.GetCommandLineArgs().Contains("--smoke-looks")) { _ = SmokeLooks(); return; }
 #endif
         if (KioskUrl is { } kiosk) // kiosk: one page, no session, nothing saved
         {
@@ -248,8 +249,11 @@ public partial class MainWindow : Window
         UpdateStoreBar();
         _ = Dispatcher.InvokeAsync(() => (TabsList.ItemContainerGenerator.ContainerFromItem(t) as FrameworkElement)?.BringIntoView(),
                                DispatcherPriority.Loaded);
+        UpdateNav();
         await Refresh();
-        if (_active != t || _editing) return;
+        if (_active != t) return;
+        UpdateNav();
+        if (_editing) return;
         if (t.IsStart) StartInput.Focus(); else t.View?.Focus();
     }
 
@@ -274,8 +278,7 @@ public partial class MainWindow : Window
         v.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         int i = _panes.IndexOf(t);
         PutIn(v, Cell(Math.Max(i, 0), _full ? 1 : _panes.Count));
-        // inset inside its card (1) or inside the accent ring in split view (2); edge to edge in fullscreen
-        v.Margin = new Thickness(_full ? 0 : IsSplit ? 2 : 1);
+        v.Margin = PageMargin;
         Round(v);
         if (v.CoreWebView2 is not { } c) return;
         if (visible && t.Suspended) { c.Resume(); t.Suspended = false; }
@@ -358,6 +361,7 @@ public partial class MainWindow : Window
             if (t == _active && !_editing) Address.Text = t.Url;
             if (t == _active) { UpdateShield(); UpdateStoreBar(); }
         };
+        core.HistoryChanged += (_, _) => { if (t == _active) UpdateNav(); };
         core.FaviconChanged += async (_, _) =>
         {
             t.RawIcon = await Favicon(core);
@@ -1064,47 +1068,47 @@ public partial class MainWindow : Window
 
     // ---------- tab strip ----------
 
-    const double CaptionBand = 44;  // drag band + window buttons when the strip isn't across the top
-    const double TopStrip = 52;     // strip height with tabs on top
     const double CaptionReserve = 150; // 3 window buttons (46 each) + gap, kept free at the right of the top strip
-    const double PageRadius = 13;      // concentric: card 14 around it (1px gap), split ring 15 (2px gap)
 
     void ApplyLayout()
     {
         bool top = S.TopTabs;
+        ApplyLook();
         DockPanel.SetDock(Strip, top ? Dock.Top : Dock.Left);
         FitStrip();
-        Strip.Height = top ? TopStrip : double.NaN;
+        Strip.Height = top ? L.TopStrip : double.NaN;
 
         DockPanel.SetDock(Brand, top ? Dock.Left : Dock.Top);
-        Brand.Height = top ? double.NaN : CaptionBand;
-        Brand.Margin = top ? new Thickness(18, 0, 12, 0) : new Thickness(19, 0, 0, 0);
+        Brand.Height = top ? double.NaN : L.Band;
+        double logo = Tiny && !L.Classic ? (L.Narrow - 18) / 2 : L.BrandX;
+        Brand.Margin = top ? new Thickness(L.Edge ? 12 : 18, 0, 12, 0) : new Thickness(logo, 0, 0, Line);
         BrandText.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
 
         DockPanel.SetDock(AddressBox, top ? Dock.Right : Dock.Top);
         FitAddress();
-        AddressBox.Margin = top ? new Thickness(6, 8, CaptionReserve, 8) : AddressBox.Parent == TopAddress ? new Thickness(0) : new Thickness(10, 2, 10, 10);
+        if (AddressBox.Parent != TopAddress) // up there it has its own margins (MoveAddress)
+            AddressBox.Margin = top ? new Thickness(6, 8, L.Cards ? 8 : CaptionReserve, 8) : new Thickness(10, 2, 10, 10);
 
         DockPanel.SetDock(PinnedList, top ? Dock.Left : Dock.Top);
         PinnedList.ItemsPanel = (ItemsPanelTemplate)Resources[top ? "HPanel" : "Wrap"];
         // maximized + tabs on top: the top screen edge belongs to the tabs (Fitts). Hit areas start at the edge,
         // the visible pills keep their place through TabInset.
-        bool edge = top && WindowState == WindowState.Maximized && !_full;
-        double t8 = edge ? 0 : 8;
-        PinnedList.Margin = top ? new Thickness(0, t8, 4, 8) : new Thickness(9, 0, 9, 6);
+        // (C's bar is a card, away from the edge)
+        bool edge = top && WindowState == WindowState.Maximized && !_full && !L.Cards;
+        double pad = L.TopPad, upper = edge ? 0 : pad;
+        PinnedList.Margin = top ? new Thickness(0, upper, 4, pad) : new Thickness(L.Side, 0, L.Side, L.Edge ? 0 : 6);
 
-        DockPanel.SetDock(Buttons, top ? Dock.Right : Dock.Bottom);
-        Buttons.Margin = top ? new Thickness(0, 8, 0, 8) : new Thickness(8, 4, 8, 8);
         // the layout button shows where the tabs are: dock-left glyph, turned 90° = dock-top (follows through)
         var turn = (RotateTransform)LayoutBtn.RenderTransform;
         turn.BeginAnimation(RotateTransform.AngleProperty, null);
         turn.Angle = top ? 90 : 0;
 
         DockPanel.SetDock(MarksBox, Dock.Top);
+        MarksBox.Margin = new Thickness(L.Side, 0, L.Side, L.Edge ? 0 : 6);
         BuildMarks();
         // "Nowa karta" sits right after the last tab: a full-width row on the left, an icon pill on top
         DockPanel.SetDock(NewTabRow, top ? Dock.Right : Dock.Top);
-        NewTabRow.Margin = top ? new Thickness(0, t8, 4, 8) : new Thickness(10, 0, 10, 2);
+        NewTabRow.Margin = top ? new Thickness(0, upper, 4, pad) : L.Classic ? new Thickness(10, 0, 10, 2) : new Thickness(L.Side, 0, L.Side, L.Edge ? 0 : 1);
         NewTabText.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
         NewTabRow.Width = top ? 40 : double.NaN;
         // customization: each piece of chrome can be switched off
@@ -1119,24 +1123,25 @@ public partial class MainWindow : Window
         Resources["TabW"] = top ? 198.0 : double.NaN; // on the Root, so the close fold shrinks the whole slot
         TabScroll.HorizontalScrollBarVisibility = top ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
         TabScroll.VerticalScrollBarVisibility = top ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        TabScroll.Margin = top ? new Thickness(2, t8, 4, 8) : new Thickness(9, 0, 9, 0);
+        TabScroll.Margin = top ? new Thickness(L.Edge ? 0 : 2, upper, 4, pad) : new Thickness(L.Side, 0, L.Side, 0);
 
         // tabs on top are rounded squares; in the sidebar, rounded rows with an accent marker
         double dense = S.Compact ? 6 : 0;
-        Resources["TabH"] = top ? (edge ? 42.0 : 34.0) - (edge ? 0 : dense) : 38.0 - dense;
-        Resources["TabInset"] = new Thickness(0, edge ? 8 : 0, 0, 0);
-        Resources["TabR"] = new CornerRadius(top ? 10 : 12); // rounded squares, not pills
+        Resources["TabH"] = Math.Max(24, top ? L.TopTabH + (edge ? pad : -dense) : L.TabH - dense);
+        Resources["TabInset"] = new Thickness(0, edge ? pad : 0, 0, 0);
+        Resources["TabR"] = new CornerRadius(top ? L.TopTabR : L.TabR); // rounded squares, not pills
+        Resources["TabGap"] = L.Classic ? new Thickness(1) : L.Edge ? new Thickness(0) : top ? new Thickness(1) : new Thickness(0, 1, 0, 1);
         Resources["PillVis"] = top ? Visibility.Collapsed : Visibility.Visible;
+        Resources["MarkVis"] = Vis(!top && L.Classic); // the accent marker; elsewhere the lighter row says it
         // icons only: every tab draws as a tile, the two buttons stack
         bool tiny = Tiny;
         foreach (var t in _tabs) t.Relayout();
-        Buttons.Orientation = tiny ? Orientation.Vertical : Orientation.Horizontal;
-        DockPanel.SetDock(SpaceScroll, top ? Dock.Right : Dock.Bottom);
-        SpaceScroll.Margin = top ? new Thickness(0, 8, 2, 8) : new Thickness(8, 0, 8, 2);
-        SpaceScroll.HorizontalAlignment = top || tiny ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        LayoutFooter(top, tiny);
         BuildSpaceBar();
         if (tiny) NewTabText.Visibility = Visibility.Collapsed;
         UpdateStrip();
+        ShowAddress();
+        UpdateNav();
         _layoutKey = LayoutKey(); // whoever called, settings changes now compare against what is shown
     }
 
@@ -1151,8 +1156,8 @@ public partial class MainWindow : Window
         {
             if (Strip.Parent == RootDock) { RootDock.Children.Remove(Strip); FloatCard.Child = Strip; }
             Strip.Visibility = Visibility.Visible;
-            FloatPop.VerticalOffset = CaptionBand - 4;
-            FloatCard.Height = Math.Max(200, Frame.ActualHeight - CaptionBand - 14);
+            FloatPop.VerticalOffset = L.Band - 4;
+            FloatCard.Height = Math.Max(200, Frame.ActualHeight - L.Band - 14);
             if (!FloatPop.IsOpen)
             {
                 FloatPop.IsOpen = true;
@@ -1168,25 +1173,47 @@ public partial class MainWindow : Window
 
     void UpdateStrip()
     {
-        FitStrip(); // icons-only widens while you type an address
+        bool typing = _editing && !L.Toolbar; // the toolbar has the address: the bar needn't come out for it
         // floating: tabs on the left, folded; the bar slides over the page instead of pushing it aside
         bool floating = S.Folded && !S.TopTabs && !_full;
-        bool floatOut = floating && (_revealed || _editing);
-        Float(floatOut);
+        bool floatOut = floating && (_revealed || typing);
         // "visible" = in the window's layout; a floating bar that is out lives in the overlay instead
-        bool visible = !_full && !floating && !(S.Folded && !_editing && !_revealed);
+        bool visible = !_full && !floating && !(S.Folded && !typing && !_revealed);
+        _stripIn = visible;
+        // C: the bar is a card with room around it; on top it stops before the window buttons
+        Strip.Margin = !L.Cards || floating ? new Thickness(0) : S.TopTabs ? new Thickness(L.Gap, L.Gap, CaptionReserve, 0) : new Thickness(L.Gap, L.Gap, 0, L.Gap);
+        FitStrip(); // icons-only widens while you type an address
+        Float(floatOut);
         Strip.Visibility = visible || floatOut ? Visibility.Visible : Visibility.Collapsed;
         bool topStrip = S.TopTabs && visible;
         bool rail = S.RailVisible && !_full;
-        double topGap = _full ? 0 : topStrip ? 0 : CaptionBand;
+        double topGap = _full ? 0 : topStrip ? (L.Toolbar ? L.Band + Line : L.Cards ? L.Gap : 0) : L.Band + Line;
+        // B has no gaps, but a page is a window of its own and would cover the edge you resize by: keep a sliver of it
+        double gap = !L.Edge ? L.Gap : WindowState == WindowState.Maximized ? 0 : 4;
         Host.Margin = _full ? new Thickness(0)
-            : new Thickness(topStrip || !visible ? 10 : 0, topGap, rail ? 0 : 10, 10);
-        Rail.Visibility = rail ? Visibility.Visible : Visibility.Collapsed;
-        Rail.Margin = new Thickness(0, topGap, 0, 0);
-        PanelHost.Margin = new Thickness(0, topGap, 0, _full ? 0 : 10);
+            : new Thickness(topStrip || !visible || L.Cards ? gap : 0, topGap, rail ? 0 : gap, gap);
+        Rail.Visibility = Vis(rail);
+        Rail.Margin = L.Cards ? new Thickness(gap, topGap, gap, gap) : new Thickness(0, topGap, 0, 0);
+        PanelHost.Margin = new Thickness(0, topGap, 0, _full ? 0 : gap);
         PanelHost.Visibility = _full ? Visibility.Collapsed : Visibility.Visible;
-        if (_chrome != null) _chrome.CaptionHeight = topStrip ? TopStrip : CaptionBand;
+        // C's cards, B's hairlines
+        StripCard.Visibility = Vis(L.Cards && visible);
+        StripCard.Margin = Strip.Margin;
+        RailCard.Visibility = Vis(L.Cards && rail);
+        RailCard.Margin = Rail.Margin;
+        DockPanel.SetDock(StripLine, S.TopTabs ? Dock.Top : Dock.Left);
+        StripLine.Visibility = Vis(L.Edge && visible);
+        RailLine.Visibility = Vis(L.Edge && rail);
+        RailLine.Margin = new Thickness(0, topGap, 0, 0);
+        BarLine.Visibility = Vis(L.Edge && !_full);
+        BarLine.Margin = new Thickness(visible && !S.TopTabs && !S.ShowBrand ? Strip.Width : 0, topGap - 1 + (topStrip ? L.TopStrip + 1 : 0), 0, 0);
+        if (_chrome != null) _chrome.CaptionHeight = topStrip ? L.TopStrip + Strip.Margin.Top : L.Band;
+        PlaceCaption();
     }
+
+    // Fitts: maximized, the close button reaches the screen corner (an infinitely big target)
+    void PlaceCaption() => Caption.Margin = WindowState == WindowState.Maximized ? new Thickness(0)
+        : new Thickness(0, L.Cards && S.TopTabs && _stripIn ? L.Gap + (L.TopStrip - 36) / 2 : L.CapTop, L.CapTop, 0);
 
     // ---------- window chrome ----------
 
@@ -1211,12 +1238,12 @@ public partial class MainWindow : Window
 
     // Pages are separate HWNDs that WPF can't clip, so their corners are cut with a window region.
     // shortcut: GDI regions aren't antialiased (corners are slightly stepped); fine at radius 12.
-    void Round(WebView2 v) => Round(v, PageRadius);
+    void Round(WebView2 v) => Round(v, L.Page);
 
     void Round(WebView2 v, double radius)
     {
-        if (v.Handle == IntPtr.Zero || v.ActualWidth < 1 || v.ActualHeight < 1) return;
-        if (_full) { SetWindowRgn(v.Handle, IntPtr.Zero, true); return; }
+        if (v.Handle == IntPtr.Zero || v.ActualWidth < 1 || v.ActualHeight < 1 || !v.IsDescendantOf(this)) return; // (not attached: mid theme switch)
+        if (_full || radius <= 0) { SetWindowRgn(v.Handle, IntPtr.Zero, true); return; }
         var s = VisualTreeHelper.GetDpi(v);
         // size the region exactly like HwndHost places the HWND: round both edges, then subtract
         var p = v.TransformToAncestor(this).Transform(new Point());
@@ -1250,7 +1277,7 @@ public partial class MainWindow : Window
     [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
 
     // tabs on top: the address pill gives way so tabs and buttons keep room on narrow windows
-    void FitAddress() => AddressBox.Width = S.TopTabs
+    void FitAddress() => AddressBox.Width = S.TopTabs && !L.Toolbar
         ? Math.Clamp(ActualWidth - 280 - 48 * PinnedList.Items.Count - 160, 140, 340) // 280 = brand, buttons, margins
         : double.NaN;
 
@@ -1265,7 +1292,7 @@ public partial class MainWindow : Window
     void Refloat()
     {
         if (!FloatPop.IsOpen) return;
-        FloatCard.Height = Math.Max(200, Frame.ActualHeight - CaptionBand - 14);
+        FloatCard.Height = Math.Max(200, Frame.ActualHeight - L.Band - 14);
         FloatPop.HorizontalOffset += 1;
         FloatPop.HorizontalOffset -= 1;
     }
@@ -1275,12 +1302,13 @@ public partial class MainWindow : Window
     {
         // icons only: the address moves above the page (the bar no longer widens while you type);
         // the folded sidebar that slides out keeps the old way
-        bool addressUp = Tiny && !S.Folded;
+        // (looks with a toolbar have it up there always)
+        bool addressUp = L.Toolbar || Tiny && !S.Folded;
         bool narrow = Tiny && (addressUp || !_editing);
         // a width you dragged wins over the automatic fifth of the window
         Strip.Width = S.TopTabs ? double.NaN
             : S.StripWidth > 0 && (narrow ? S.StripWidth < 120 : !Tiny && S.StripWidth >= 120) ? Math.Min(S.StripWidth, 460) // a width you dragged, in its own mode
-            : narrow ? 64 : Math.Clamp(ActualWidth * 0.2, 208, 280);
+            : narrow ? L.Narrow : Math.Clamp(ActualWidth * 0.2, L.Min, L.Max);
         StripGrip.Visibility = S.TopTabs ? Visibility.Collapsed : Visibility.Visible;
         AddressBox.Visibility = narrow && !addressUp ? Visibility.Collapsed : Visibility.Visible;
         MoveAddress(addressUp);
@@ -1301,18 +1329,19 @@ public partial class MainWindow : Window
         {
             _addressAt = Strip.Children.IndexOf(AddressBox);
             Strip.Children.Remove(AddressBox);
-            TopAddress.Child = AddressBox;
+            TopAddress.Children.Add(AddressBox);
         }
         else if (!up && AddressBox.Parent == TopAddress)
         {
-            TopAddress.Child = null;
+            TopAddress.Children.Remove(AddressBox);
             Strip.Children.Insert(_addressAt, AddressBox);
             AddressBox.Margin = new Thickness(10, 2, 10, 10);
         }
-        TopAddress.Visibility = up ? Visibility.Visible : Visibility.Collapsed;
+        TopAddress.Visibility = Vis(up && !_full);
+        NavButtons.Visibility = Vis(L.Toolbar);
         if (!up) return;
-        AddressBox.Margin = new Thickness(0);
-        TopAddress.Margin = new Thickness(Strip.Width + 4, 4, CaptionReserve, 0); // from the page's edge to the window buttons
+        AddressBox.Margin = new Thickness(L.Toolbar && !L.Edge ? 6 : 0, 0, 0, 0);
+        PlaceToolbar();
     }
 
     // "Jak w systemie": follow Windows switching light/dark while running
@@ -1326,12 +1355,10 @@ public partial class MainWindow : Window
     {
         ApplyInset();
         Dispatcher.InvokeAsync(Refloat, DispatcherPriority.Loaded);
-        if (S.TopTabs) ApplyLayout(); // tab hit areas reach the screen edge only while maximized
+        if (S.TopTabs) ApplyLayout(); else UpdateStrip(); // tab hit areas reach the screen edge only while maximized
         bool max = WindowState == WindowState.Maximized;
         var glyph = max ? "\uE923" : "\uE922"; // restore / maximize
         if (MaxBtn.Content as string != glyph || MaxBtn.Effect != null) BlurSwap(MaxBtn, () => MaxBtn.Content = glyph, 1);
-        // Fitts: maximized, the close button reaches the screen corner (an infinitely big target)
-        Caption.Margin = max ? new Thickness(0) : new Thickness(0, 4, 4, 0);
         MaxBtn.ToolTip = max ? "Przywróć" : "Maksymalizuj";
     }
 
@@ -1555,7 +1582,7 @@ public partial class MainWindow : Window
         if (StartPage.IsVisible) UpdateStart(); // its sections follow the customization switches
     }
 
-    string LayoutKey() => string.Join("|", S.TopTabs, S.Folded, S.RailVisible, S.Compact, S.ShowBrand, S.ShowLayoutButton, S.ShowNewTabRow, S.IconsOnly, S.ShowSpaces, S.ShowSidebarMarks);
+    string LayoutKey() => string.Join("|", S.Look, S.TopTabs, S.Folded, S.RailVisible, S.Compact, S.ShowBrand, S.ShowLayoutButton, S.ShowNewTabRow, S.IconsOnly, S.ShowSpaces, S.ShowSidebarMarks);
 
     // ---------- address field ----------
 
@@ -1564,6 +1591,7 @@ public partial class MainWindow : Window
         _mode = m;
         _editing = true;
         UpdateStrip();
+        ShowAddress();
         if (!_staged) { _staged = true; Stage(true); }
         Address.Text = m == Mode.Normal ? _active?.Url ?? "" : "";
         SetHint(m switch
@@ -1586,6 +1614,7 @@ public partial class MainWindow : Window
         Suggest.IsOpen = false;
         SetHint("Szukaj lub wpisz adres");
         UpdateStrip();
+        ShowAddress();
         if (_staged) { _staged = false; Stage(false); }
     }
 
@@ -1631,6 +1660,7 @@ public partial class MainWindow : Window
     void OnAddressChanged(object sender, TextChangedEventArgs e)
     {
         Hint.Visibility = Address.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        ShowAddress();
         UpdateSuggestions();
     }
 
@@ -1638,6 +1668,7 @@ public partial class MainWindow : Window
     {
         _editing = true;
         UpdateStrip();
+        ShowAddress();
         if (!_staged) { _staged = true; Stage(true); }
     }
 
@@ -1725,6 +1756,7 @@ public partial class MainWindow : Window
         ["move-right"] = Do(() => MoveTab(1)),
         ["next-space"] = Do(() => SwitchSpace(1)),
         ["prev-space"] = Do(() => SwitchSpace(-1)),
+        ["look"] = Do(NextLook),
         ["layout"] = Do(ToggleLayout),
         ["sidebar"] = Do(() => { if (!S.TopTabs) ToggleIconsOnly(); }),
         ["fold"] = Do(() => { S.Folded = !S.Folded; S.Save(); UpdateStrip(); _layoutKey = LayoutKey(); }),

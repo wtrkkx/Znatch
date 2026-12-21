@@ -234,7 +234,7 @@ public partial class MainWindow
         fromFile.Margin = new Thickness(0, 0, 6, 0);
         DockPanel.SetDock(fromFile, Dock.Right);
         head.Children.Add(fromFile);
-        head.Children.Add(new TextBlock { Text = "Rozszerzenia", Style = (Style)FindResource("Heading"), FontSize = 24, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = "Rozszerzenia", Style = (Style)FindResource("Heading"), FontSize = Look.Current.Classic ? 24 : 16, VerticalAlignment = VerticalAlignment.Center });
         body.Children.Add(head);
         if (list.Count == 0)
             body.Children.Add(Muted("Nie masz jeszcze rozszerzeń. Otwórz Chrome Web Store, wybierz rozszerzenie i kliknij „Dodaj do Znatch”."));

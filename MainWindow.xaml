@@ -5,7 +5,7 @@
         xmlns:local="clr-namespace:Znatch"
         Title="Znatch" Width="1280" Height="800" MinWidth="560" MinHeight="400"
         Icon="Assets/znatch.ico"
-        Background="{DynamicResource ZBg}" Foreground="{DynamicResource ZText}"
+        Background="{DynamicResource ZChrome}" Foreground="{DynamicResource ZText}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
         Loaded="OnLoaded" Closing="OnClosing" Deactivated="OnDeactivated" PreviewKeyDown="OnKey"
         StateChanged="OnStateChanged" DpiChanged="OnDpiChanged" SourceInitialized="OnSourceInitialized"
@@ -30,6 +30,16 @@
         <CornerRadius x:Key="TabR">12</CornerRadius>
         <Visibility x:Key="PillVis">Visible</Visibility>
         <Thickness x:Key="TabInset">0</Thickness>
+        <!-- and per look (Looks.cs) -->
+        <Thickness x:Key="TabGap">1</Thickness>
+        <Thickness x:Key="TabEdge">1</Thickness>
+        <FontWeight x:Key="TabWeight">SemiBold</FontWeight>
+        <Visibility x:Key="MarkVis">Visible</Visibility>
+        <CornerRadius x:Key="AddrR">12</CornerRadius>
+        <Thickness x:Key="AddrEdge">1</Thickness>
+        <CornerRadius x:Key="BtnR">9</CornerRadius>
+        <CornerRadius x:Key="PillR">10</CornerRadius>
+        <sys:Double x:Key="TabSleep">0.5</sys:Double>
 
         <LinearGradientBrush x:Key="TitleFade" StartPoint="0,0" EndPoint="1,0">
             <GradientStop Color="Black" Offset="0" />
@@ -61,8 +71,8 @@
                         <Grid Background="Transparent">
                             <Grid x:Name="B" Margin="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
                                 <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
-                                <Border x:Name="H" CornerRadius="9" Background="{DynamicResource ZHover}" Opacity="0" />
-                                <Border x:Name="P" CornerRadius="9" Background="{DynamicResource ZActive}" Opacity="0" />
+                                <Border x:Name="H" CornerRadius="{DynamicResource BtnR}" Background="{DynamicResource ZHover}" Opacity="0" />
+                                <Border x:Name="P" CornerRadius="{DynamicResource BtnR}" Background="{DynamicResource ZActive}" Opacity="0" />
                                 <ContentPresenter x:Name="C" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.75" />
                             </Grid>
                         </Grid>
@@ -122,8 +132,8 @@
                         <Grid Background="Transparent">
                             <Grid x:Name="B" Margin="3" RenderTransformOrigin="0.5,0.5">
                                 <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
-                                <Border x:Name="H" CornerRadius="10" Background="{DynamicResource ZHover}" Opacity="0" />
-                                <Border x:Name="R" CornerRadius="10" Background="{DynamicResource ZRed}" Opacity="0" />
+                                <Border x:Name="H" CornerRadius="{DynamicResource BtnR}" Background="{DynamicResource ZHover}" Opacity="0" />
+                                <Border x:Name="R" CornerRadius="{DynamicResource BtnR}" Background="{DynamicResource ZRed}" Opacity="0" />
                                 <ContentPresenter x:Name="C" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.8" />
                             </Grid>
                         </Grid>
@@ -196,7 +206,7 @@
             <Setter Property="Height" Value="{DynamicResource TabH}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="Margin" Value="1" />
+            <Setter Property="Margin" Value="{DynamicResource TabGap}" />
             <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -261,11 +271,11 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
                         <Grid>
-                            <Border x:Name="B" CornerRadius="12" Background="{DynamicResource ZField}"
-                                    BorderBrush="{DynamicResource ZStroke}" BorderThickness="1" />
-                            <Border x:Name="F" CornerRadius="12" BorderBrush="{DynamicResource ZAccent}"
+                            <Border x:Name="B" CornerRadius="{DynamicResource AddrR}" Background="{DynamicResource AddrBg}"
+                                    BorderBrush="{DynamicResource ZStroke}" BorderThickness="{DynamicResource AddrEdge}" />
+                            <Border x:Name="F" CornerRadius="{DynamicResource AddrR}" BorderBrush="{DynamicResource ZAccent}"
                                     BorderThickness="1.5" Opacity="0" />
-                            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="12" Opacity="0.55"
+                            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" FontSize="12" Opacity="0.55" Foreground="{DynamicResource ZText}"
                                        Margin="13,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" />
                             <ScrollViewer x:Name="PART_ContentHost" Margin="32,0,56,0" VerticalAlignment="Center"
                                           Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
@@ -303,7 +313,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="B" CornerRadius="10" Padding="12,6" Background="{DynamicResource ZField}"
+                        <Border x:Name="B" CornerRadius="{DynamicResource PillR}" Padding="12,6" Background="{DynamicResource ZField}"
                                 BorderBrush="{DynamicResource ZStroke}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform><ScaleTransform x:Name="S" /></Border.RenderTransform>
                             <StackPanel Orientation="Horizontal">
@@ -403,6 +413,74 @@
             </Button>
         </DataTemplate>
 
+        <!-- look A: smaller tiles, everything starting at the left edge -->
+        <DataTemplate x:Key="SiteSmall" DataType="{x:Type local:SiteTile}">
+            <Button Click="OnSiteTile" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" Margin="0,0,8,12" ToolTip="{Binding Url}"
+                    AutomationProperties.Name="{Binding Title}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <StackPanel Width="64" Background="Transparent">
+                            <Border x:Name="B" Width="44" Height="44" CornerRadius="10" HorizontalAlignment="Left" Background="{DynamicResource ZHover}">
+                                <Grid>
+                                    <TextBlock Text="{Binding Mono}" FontWeight="Medium" FontSize="15" Foreground="{DynamicResource ZMuted}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIconVisibility}" />
+                                    <Image Source="{Binding Icon}" Width="22" Height="22" Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Grid>
+                            </Border>
+                            <TextBlock x:Name="T" Text="{Binding Title}" FontSize="11.5" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource ZMuted}" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZStroke}" />
+                                <Setter TargetName="T" Property="Foreground" Value="{DynamicResource ZText}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </DataTemplate>
+
+        <!-- look B: a line per page, its site at the right -->
+        <Style x:Key="LineRow" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="ToolTip" Value="{Binding Url}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Height="30" Background="Transparent" BorderBrush="{DynamicResource ZStroke}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0">
+                                    <Border CornerRadius="3" Background="{DynamicResource ZHover}" Visibility="{Binding NoIconVisibility}">
+                                        <TextBlock Text="{Binding Mono}" FontSize="9.5" FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Image Source="{Binding Icon}" Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Grid>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Place}" FontSize="12" Foreground="{DynamicResource ZMuted}" Margin="16,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="SiteLine" DataType="{x:Type local:SiteTile}">
+            <Button Style="{StaticResource LineRow}" Click="OnSiteTile" />
+        </DataTemplate>
+        <DataTemplate x:Key="MarkLine" DataType="{x:Type local:SideMark}">
+            <Button Style="{StaticResource LineRow}" Click="OnMarkClick" ContextMenuOpening="OnMarkMenu">
+                <Button.ContextMenu><ContextMenu /></Button.ContextMenu>
+            </Button>
+        </DataTemplate>
+
         <!-- side panel rail button (Opera GX style): monogram until the site's icon arrives; accent marker when open -->
         <DataTemplate x:Key="RailTemplate" DataType="{x:Type local:RailItem}">
             <Grid Height="46" Width="52">
@@ -410,7 +488,7 @@
                         Background="{DynamicResource ZAccent}" Opacity="0" RenderTransformOrigin="0.5,0.5">
                     <Border.RenderTransform><ScaleTransform ScaleY="0" /></Border.RenderTransform>
                 </Border>
-                <Button Click="OnRailClick" Cursor="Hand" Focusable="False" ToolTip="{Binding Def.Name}"
+                <Button Click="OnRailClick" HorizontalAlignment="Center" Cursor="Hand" Focusable="False" ToolTip="{Binding Def.Name}"
                         AutomationProperties.Name="{Binding Def.Name}" WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
@@ -515,7 +593,7 @@
 
         <!-- one template for every tab; pinned tabs become round tiles with their icon or letter -->
         <DataTemplate x:Key="TabTemplate" DataType="{x:Type local:Tab}">
-            <Grid x:Name="Root" Height="{DynamicResource TabH}" Width="{DynamicResource TabW}" Margin="1" Background="Transparent" Cursor="Hand"
+            <Grid x:Name="Root" Height="{DynamicResource TabH}" Width="{DynamicResource TabW}" Margin="{DynamicResource TabGap}" Background="Transparent" Cursor="Hand"
                   MouseLeftButtonUp="OnTabClick" MouseUp="OnTabMouseUp" ContextMenuOpening="OnTabMenu"
                   PreviewMouseLeftButtonDown="OnTabPress" MouseMove="OnTabDrag" LostMouseCapture="OnTabDragLost"
                   WindowChrome.IsHitTestVisibleInChrome="True" RenderTransformOrigin="0.5,0.5"
@@ -531,18 +609,18 @@
                 <!-- closing folds the slot away, so the neighbours slide in instead of jumping -->
                 <Grid.LayoutTransform><ScaleTransform /></Grid.LayoutTransform>
                 <Grid Margin="{DynamicResource TabInset}">
-                <Border x:Name="Tile" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZField}"
-                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" Visibility="Collapsed" />
+                <Border x:Name="Tile" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource TabTile}"
+                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="{DynamicResource TabEdge}" Visibility="Collapsed" />
                 <Border x:Name="Hover" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZHover}" Opacity="0" />
                 <!-- raised: lighter surface + lit top rim and shaded bottom edge (one light source, from above) -->
-                <Border x:Name="Active" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource ZActive}"
-                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" Opacity="0" />
+                <Border x:Name="Active" CornerRadius="{DynamicResource TabR}" Background="{DynamicResource TabOn}"
+                        BorderBrush="{DynamicResource ZEdge}" BorderThickness="{DynamicResource TabEdge}" Opacity="0" />
                 <Border x:Name="GroupLineV" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="0,7" Background="{Binding Group.Brush}" Visibility="Collapsed" />
                 <Border x:Name="GroupLineH" Height="2.5" CornerRadius="1.25" VerticalAlignment="Bottom" Margin="10,0,10,1" Background="{Binding Group.Brush}" Visibility="Collapsed" />
                 <Grid x:Name="PillHost">
                     <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource ZAccent}"
                             HorizontalAlignment="Left" Margin="4,0,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5"
-                            Visibility="{DynamicResource PillVis}">
+                            Visibility="{DynamicResource MarkVis}">
                         <Border.RenderTransform><ScaleTransform ScaleY="0" /></Border.RenderTransform>
                     </Border>
                 </Grid>
@@ -569,13 +647,13 @@
                     <TextBlock x:Name="AgentMark" DockPanel.Dock="Right" Text="&#xE99A;" FontFamily="{StaticResource Icons}" FontSize="12"
                                Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"
                                ToolTip="Agent steruje tą kartą" />
-                    <Button x:Name="CloseBtn" DockPanel.Dock="Right" Content="&#xE711;" FontSize="10" Width="28" Height="28"
+                    <Button x:Name="CloseBtn" DockPanel.Dock="Right" Content="&#xE711;" FontSize="10" Width="28" Height="28" MaxHeight="{DynamicResource TabH}"
                             Padding="4" Style="{StaticResource Ghost}" Click="OnCloseClick" Opacity="0"
                             ToolTip="{DynamicResource CloseTip}" AutomationProperties.Name="Zamknij kartę" />
                     <!-- masked edge: a title that doesn't fit fades out instead of ending in "…".
                          The mask is set only when it overflows (FitTitleMask): a mask turns off ClearType. -->
                     <Grid Background="Transparent" ClipToBounds="True" SizeChanged="FitTitleMask">
-                        <TextBlock x:Name="Title" Text="{Binding Title}" TextTrimming="None" TextWrapping="NoWrap"
+                        <TextBlock x:Name="Title" Text="{Binding Title}" Foreground="{DynamicResource TabInk}" TextTrimming="None" TextWrapping="NoWrap"
                                    HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="FitTitleMask" />
                     </Grid>
                 </DockPanel>
@@ -626,6 +704,7 @@
                     </BeginStoryboard>
                 </EventTrigger>
                 <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource ZText}" />
                     <Trigger.EnterActions>
                         <BeginStoryboard>
                             <Storyboard>
@@ -644,7 +723,8 @@
                     </Trigger.ExitActions>
                 </Trigger>
                 <DataTrigger Binding="{Binding IsShown}" Value="True">
-                    <Setter TargetName="Title" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="Title" Property="FontWeight" Value="{DynamicResource TabWeight}" />
+                    <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource ZText}" />
                     <DataTrigger.EnterActions>
                         <BeginStoryboard>
                             <Storyboard>
@@ -731,8 +811,8 @@
                 </DataTrigger>
                 <!-- sleeping tab: dimmed, uses no RAM -->
                 <DataTrigger Binding="{Binding Asleep}" Value="True">
-                    <Setter TargetName="Title" Property="Opacity" Value="0.5" />
-                    <Setter TargetName="Glyph" Property="Opacity" Value="0.5" />
+                    <Setter TargetName="Title" Property="Opacity" Value="{DynamicResource TabSleep}" />
+                    <Setter TargetName="Glyph" Property="Opacity" Value="{DynamicResource TabSleep}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Private}" Value="True">
                     <Setter TargetName="Title" Property="FontStyle" Value="Italic" />
@@ -758,6 +838,7 @@
                 <DataTrigger Binding="{Binding AgentControlled}" Value="True">
                     <Setter TargetName="AgentMark" Property="Visibility" Value="Visible" />
                     <Setter TargetName="Active" Property="BorderBrush" Value="{DynamicResource ZAccent}" />
+                    <Setter TargetName="Active" Property="BorderThickness" Value="1" />
                     <Setter TargetName="Active" Property="Opacity" Value="1" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding InGroup}" Value="True">
@@ -788,12 +869,19 @@
         <!-- floating layout: the sidebar itself moves in here and slides over the page (the page is its own window) -->
         <Popup x:Name="FloatPop" PlacementTarget="{Binding ElementName=Frame}" Placement="Relative" AllowsTransparency="True"
                StaysOpen="True" PopupAnimation="None" Focusable="False">
-            <Border x:Name="FloatCard" Margin="6,0,18,18" CornerRadius="14" Background="{DynamicResource ZBg}"
+            <Border x:Name="FloatCard" Margin="6,0,18,18" CornerRadius="14" Background="{DynamicResource ZChrome}"
                     BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
                 <Border.RenderTransform><TranslateTransform x:Name="FloatSlide" /></Border.RenderTransform>
                 <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="0" Opacity="0.35" /></Border.Effect>
             </Border>
         </Popup>
+        <!-- look C: the tab bar and the panel rail lie on cards (placed in UpdateStrip) -->
+        <Border x:Name="StripCard" Background="{DynamicResource ZCard}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed"
+                Width="{Binding ActualWidth, ElementName=Strip}" Height="{Binding ActualHeight, ElementName=Strip}" />
+        <Border x:Name="RailCard" Background="{DynamicResource ZCard}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"
+                Width="{Binding ActualWidth, ElementName=Rail}" Height="{Binding ActualHeight, ElementName=Rail}" />
         <DockPanel x:Name="RootDock">
             <DockPanel x:Name="Strip">
                 <DockPanel.RenderTransform><TranslateTransform /></DockPanel.RenderTransform>
@@ -911,6 +999,9 @@
                              AutomationProperties.Name="Adres lub wyszukiwanie" />
                     <TextBlock x:Name="Hint" Text="Szukaj lub wpisz adres" IsHitTestVisible="False" Opacity="0.45"
                                Margin="34,0,56,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <!-- looks with a toolbar: the address at rest, its site standing out (ShowAddress) -->
+                    <TextBlock x:Name="AddressView" IsHitTestVisible="False" Margin="34,0,56,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource ZMuted}" Visibility="Collapsed"><Run x:Name="AddressScheme" /><Run x:Name="AddressHost" Foreground="{DynamicResource ZText}" /><Run x:Name="AddressRest" /></TextBlock>
                     <!-- the shield: blocked count; click for this site's switches -->
                     <Button x:Name="ShieldBtn" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0" Height="26"
                             Click="OnShieldClick" Cursor="Hand" Focusable="False" Visibility="Collapsed"
@@ -974,6 +1065,8 @@
 
                 <ItemsControl x:Name="PinnedList" ItemTemplate="{StaticResource TabTemplate}" Focusable="False" />
 
+                <Border x:Name="FootBox" BorderBrush="{DynamicResource ZStroke}">
+                <DockPanel x:Name="Foot">
                 <!-- spaces: one small icon per set of tabs, plus "+" (built in code) -->
                 <ScrollViewer x:Name="SpaceScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False"
                               PreviewMouseWheel="OnSpaceWheel" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -995,6 +1088,8 @@
                     <Button x:Name="AgentStop" Content="Stop" Style="{StaticResource Pill}" Click="OnAgentStop" Margin="4,0,0,0"
                             Background="#E5484D" Foreground="White" AutomationProperties.Name="Zatrzymaj asystenta" Visibility="Collapsed" />
                 </StackPanel>
+                </DockPanel>
+                </Border>
 
                 <!-- bookmarks of this space; drop a tab here to bookmark it -->
                 <Border x:Name="MarksBox" Margin="9,0,9,6" CornerRadius="12" Padding="0,0,0,4" BorderThickness="1" BorderBrush="Transparent"
@@ -1047,6 +1142,8 @@
                 </ScrollViewer>
             </DockPanel>
 
+            <Border x:Name="StripLine" DockPanel.Dock="Left" Width="Auto" MinWidth="1" MinHeight="1" Background="{DynamicResource ZStroke}" Visibility="Collapsed" />
+
             <!-- side panel rail (right edge): AI, messengers, music, your own sites -->
             <DockPanel x:Name="Rail" DockPanel.Dock="Right" Width="52">
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,8">
@@ -1057,6 +1154,8 @@
                     <ItemsControl x:Name="RailList" ItemTemplate="{StaticResource RailTemplate}" Focusable="False" Margin="0,2,0,0" />
                 </ScrollViewer>
             </DockPanel>
+
+            <Border x:Name="RailLine" DockPanel.Dock="Right" Width="1" Background="{DynamicResource ZStroke}" Visibility="Collapsed" />
 
             <!-- the open panel: a rounded card that slides out next to the page -->
             <Grid x:Name="PanelHost" DockPanel.Dock="Right" Width="0" ClipToBounds="True">
@@ -1071,7 +1170,7 @@
                                         ToolTip="Otwórz w karcie" AutomationProperties.Name="Otwórz panel w karcie" />
                                 <Button x:Name="PanelCloseBtn" Content="&#xE711;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="11" Click="OnPanelClose" AutomationProperties.Name="Zamknij panel" />
                             </StackPanel>
-                            <TextBlock x:Name="PanelTitle" VerticalAlignment="Center" Style="{StaticResource Heading}" FontSize="22" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="PanelTitle" VerticalAlignment="Center" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadS}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                         <Grid x:Name="PanelView" Margin="1,0,1,1" />
                     </DockPanel>
@@ -1110,7 +1209,10 @@
                 <!-- start screen: type right away; engines next to the box like Firefox's one-off searches -->
                 <Grid x:Name="StartPage" Grid.ColumnSpan="3" Grid.RowSpan="3" Margin="1" ClipToBounds="True" Visibility="Collapsed"
                       IsVisibleChanged="OnStartVisible">
+                    <!-- scrolls when the window is too low for everything on it; arranged per look in LayoutStart -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel x:Name="StartBody" VerticalAlignment="Center" MaxWidth="660" Margin="24,-40,24,0">
+                        <StackPanel x:Name="StartHead">
                         <!-- light widgets: the time and date, refreshed only while the start page is on screen -->
                         <StackPanel x:Name="ClockBox" HorizontalAlignment="Center" Margin="0,0,0,18">
                             <TextBlock x:Name="StartClock" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="54" FontWeight="Light"
@@ -1121,15 +1223,14 @@
                         <Path x:Name="StartLogo" Data="{StaticResource ZLogo}" Stroke="{DynamicResource ZText}" StrokeThickness="3.2" Opacity="0.85"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                               Stretch="Uniform" Width="34" Height="34" />
+                        </StackPanel>
                         <Border x:Name="StartMode" HorizontalAlignment="Center" Margin="0,10,0,0" CornerRadius="9" Padding="12,5"
                                 Background="{DynamicResource ZTint}" Visibility="Collapsed">
                             <TextBlock x:Name="StartModeText" FontSize="12" FontWeight="SemiBold" />
                         </Border>
 
                         <Grid x:Name="StartBox" Height="56" Margin="0,26,0,0">
-                            <Border CornerRadius="16" Background="{DynamicResource ZField}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
-                                <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.12" /></Border.Effect>
-                            </Border>
+                            <Border x:Name="StartField" />
                             <Border x:Name="StartRing" CornerRadius="16" BorderBrush="{DynamicResource ZAccent}" BorderThickness="1.5" Opacity="0" />
                             <!-- like Firefox: the engine's logo in the box; click it (or Alt+↓) and the list of engines opens -->
                             <Button x:Name="StartEngineBtn" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0"
@@ -1238,21 +1339,26 @@
                         </StackPanel>
 
                         <!-- like Waterfox: shortcuts to the sites you open most, then your bookmarks -->
+                        <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                         <StackPanel x:Name="TopSitesBox" Margin="0,30,0,0">
-                            <TextBlock Text="Skróty" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
+                            <TextBlock x:Name="TopHead" Text="Skróty" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadM}" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
                             <ItemsControl x:Name="TopSites" HorizontalAlignment="Center" Focusable="False"
                                           ItemTemplate="{StaticResource SiteTemplate}" ItemsPanel="{StaticResource Wrap}" />
                         </StackPanel>
                         <StackPanel x:Name="RecentBox" Margin="0,18,0,0">
-                            <TextBlock Text="Ostatnio odwiedzane" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,2" />
+                            <TextBlock x:Name="RecentHead" Text="Ostatnio odwiedzane" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadM}" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,2" />
                             <ItemsControl x:Name="StartRecent" Focusable="False" ItemTemplate="{StaticResource MarkRow}" MaxWidth="520" />
                         </StackPanel>
+                        </Grid>
                         <StackPanel x:Name="BookmarksBox" Margin="0,18,0,0">
-                            <TextBlock Text="Zakładki" Style="{StaticResource Heading}" FontSize="24" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
+                            <TextBlock x:Name="MarksHead" Text="Zakładki" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadM}" Foreground="{DynamicResource ZMuted}" Margin="10,0,0,0" />
                             <ItemsControl x:Name="StartBookmarks" HorizontalAlignment="Center" Focusable="False"
                                           ItemTemplate="{StaticResource SiteTemplate}" ItemsPanel="{StaticResource Wrap}" />
                         </StackPanel>
                     </StackPanel>
+                    </ScrollViewer>
                 </Grid>
                 <GridSplitter x:Name="SplitterH" Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                               ResizeDirection="Rows" Visibility="Collapsed" Cursor="SizeNS" Background="Transparent">
@@ -1299,7 +1405,15 @@
         </DockPanel>
 
         <!-- a narrow sidebar (icons only) has no room for the address: it moves up here, above the page -->
-        <Border x:Name="TopAddress" VerticalAlignment="Top" Visibility="Collapsed" />
+        <!-- looks A and B: a toolbar, there in every layout -->
+        <Border x:Name="BarLine" Height="1" VerticalAlignment="Top" Background="{DynamicResource ZStroke}" Visibility="Collapsed" />
+        <DockPanel x:Name="TopAddress" VerticalAlignment="Top" Visibility="Collapsed">
+            <StackPanel x:Name="NavButtons" DockPanel.Dock="Left" Orientation="Horizontal" Visibility="Collapsed">
+                <Button x:Name="NavBack" Content="&#xE72B;" Style="{StaticResource Ghost}" Click="OnNavBack" ToolTip="Wstecz" AutomationProperties.Name="Wstecz" />
+                <Button x:Name="NavForward" Content="&#xE72A;" Style="{StaticResource Ghost}" Click="OnNavForward" ToolTip="Dalej" AutomationProperties.Name="Dalej" />
+                <Button x:Name="NavReload" Content="&#xE72C;" Style="{StaticResource Ghost}" Click="OnNavReload" ToolTip="Odśwież" AutomationProperties.Name="Odśwież" />
+            </StackPanel>
+        </DockPanel>
 
         <StackPanel x:Name="Caption" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0">
             <Button Content="&#xE921;" Style="{StaticResource Cap}" Click="OnMinimize" ToolTip="Minimalizuj" AutomationProperties.Name="Minimalizuj" />

@@ -21,12 +21,12 @@ public partial class MainWindow
     {
         for (int i = MaxPanes - 1; i >= 0; i--)
         {
-            var ring = new Border { CornerRadius = new CornerRadius(15), Visibility = Visibility.Collapsed };
+            var ring = new Border { Visibility = Visibility.Collapsed };
             ring.SetResourceReference(Border.BackgroundProperty, "ZAccent");
-            var card = new Border { CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
-            card.SetResourceReference(Border.BackgroundProperty, "ZCard");
+            var card = new Border { Visibility = Visibility.Collapsed };
+            card.SetResourceReference(Border.BackgroundProperty, "ZPage");
             card.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
-            Host.Children.Insert(0, ring); // ring over card: concentric, page 13 in card 14 in ring 15
+            Host.Children.Insert(0, ring); // ring over card: concentric corners (ApplyLook)
             Host.Children.Insert(0, card);
             _cards[i] = card;
             _rings[i] = ring;
@@ -55,8 +55,8 @@ public partial class MainWindow
         bool split = IsSplit && !_full;
         int n = split ? _panes.Count : 1;
         bool rows = split && n >= 3;
-        Host.ColumnDefinitions[1].Width = new GridLength(split ? 8 : 0);
-        Host.RowDefinitions[1].Height = new GridLength(rows ? 8 : 0);
+        Host.ColumnDefinitions[1].Width = new GridLength(split ? L.Split : 0);
+        Host.RowDefinitions[1].Height = new GridLength(rows ? L.Split : 0);
         int shape = split ? n : 0;
         if (shape != _shape)
         {

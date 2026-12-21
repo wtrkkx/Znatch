@@ -144,12 +144,16 @@ public partial class App : Application
     public static bool ApplyTheme()
     {
         var name = EffectiveTheme;
-        var key = name + (name == "system" || !Themes.ContainsKey(name) ? "|" + SystemDark() : "");
+        var look = Look.Current;
+        var key = look.Id + "|" + name + (name == "system" || !Themes.ContainsKey(name) ? "|" + SystemDark() : "");
         if (key == _applied) return false;
         _applied = key;
         var t = Resolve(name);
         Dark = !t.Light;
-        Current.ThemeMode = Dark ? ThemeMode.Dark : ThemeMode.Light; // Fluent controls (combo, menus) follow
+        // Fluent controls (combo, menus) follow. Only on a change: it rebuilds every window's template, and until the next
+        // layout pass a window's content hangs in the air
+        var mode = Dark ? ThemeMode.Dark : ThemeMode.Light;
+        if (Current.ThemeMode != mode) Current.ThemeMode = mode;
         var r = Current.Resources;
         var bg = Oklch.From(t.Bg);
         // steps start from at least L 0.14: near black, OKLab L is ~cubic in light, so tiny steps from 0 vanish
@@ -175,7 +179,20 @@ public partial class App : Application
         r["ZStroke"] = Solid(textC, Dark ? 0.10 : 0.12);
         r["ZStrokeStrong"] = Solid(textC, Dark ? 0.22 : 0.24);
         // raised edge: a lit top rim in dark mode, a plain hairline in light mode
-        r["ZEdge"] = Rim(textC, Dark);
+        // (the classic look; the others draw one flat hairline)
+        r["ZEdge"] = look.Classic ? Rim(textC, Dark) : Solid(textC, Dark ? 0.09 : 0.12);
+
+        // what a look colours its own way. B: the chrome is a step above the page, the page takes the background
+        r["ZChrome"] = Solid(look.Edge && Dark ? CardColor : t.Bg);
+        r["ZPage"] = Solid(look.Edge && Dark ? t.Bg : CardColor);
+        r["AddrBg"] = look.Edge ? Brushes.Transparent : r["ZField"];
+        r["TabTile"] = look.Edge ? Brushes.Transparent : r[look.Classic ? "ZField" : "ZHover"];
+        // the tab on screen: in a light theme it is white, which C's white card would swallow
+        r["TabOn"] = look.Cards && !Dark ? Solid(textC, 0.09) : r["ZActive"];
+        r["TabInk"] = look.Classic ? r["ZText"] : r["ZMuted"]; // titles of tabs not on screen
+        r["HeadFont"] = new FontFamily(look.Classic ? "Gabriola, Segoe Script, Segoe UI" : "Segoe UI Variable Display, Segoe UI");
+        r["HeadWeight"] = look.Classic ? FontWeights.Normal : FontWeights.Medium;
+        (r["HeadXL"], r["HeadL"], r["HeadM"], r["HeadS"]) = look.Classic ? (40.0, 32.0, 24.0, 22.0) : (28.0, 20.0, 13.0, 14.0);
 
         r["ZAccent"] = Solid(t.Accent);
         r["ZTint"] = Solid(t.Accent, Dark ? 0.22 : 0.16);

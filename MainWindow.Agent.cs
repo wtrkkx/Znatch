@@ -18,7 +18,7 @@ public partial class MainWindow
     [
         "back", "forward", "hard-reload", "copy-url", "downloads", "history", "tab-history",
         "new-tab", "private", "tor", "private-space", "reopen", "duplicate", "bookmark", "next-tab", "prev-tab", "move-left", "move-right",
-        "next-space", "prev-space", "layout", "fold", "sidebar", "panel", "split", "split-next", "split-prev", "fullscreen",
+        "next-space", "prev-space", "look", "layout", "fold", "sidebar", "panel", "split", "split-next", "split-prev", "fullscreen",
         "shield", "reader", "dark", "capture", "pip", "hidden",
     ];
 

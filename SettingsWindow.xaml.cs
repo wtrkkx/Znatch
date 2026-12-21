@@ -34,6 +34,9 @@ public partial class SettingsWindow : Window
 
         var s = Settings.Current;
         Layout.SelectedIndex = s.LayoutIndex;
+        LookList.ItemsSource = Look.All;
+        LookList.SelectedItem = Look.Current;
+        LookNote.Text = $"A: pasek z adresem nad stroną. B: bez odstępów, więcej strony. C: osobne karty. Następny wygląd: {(Commands.KeyOf("look") is { Length: > 0 } k ? k : "bez skrótu")}.";
         var themes = new ListCollectionView(App.Themes.ToList());
         themes.GroupDescriptions.Add(new PropertyGroupDescription("Value.Group"));
         Theme.ItemsSource = themes;
@@ -240,6 +243,7 @@ public partial class SettingsWindow : Window
         if (!_ready) return;
         var s = Settings.Current;
         if (sender == Layout) s.SetLayout(Layout.SelectedIndex); // other controls must not reset Folded
+        if (LookList.SelectedItem is Look look) s.Look = look.Id;
         var before = s.Theme;
         if (Theme.SelectedItem is KeyValuePair<string, ThemeDef> t) s.Theme = t.Key;
         if (Engine.SelectedItem is EngineDef en) s.Engine = en.Name;

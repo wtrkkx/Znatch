@@ -61,7 +61,7 @@
                     <Button x:Name="PageAdd" DockPanel.Dock="Right" Content="&#xE710;" Style="{StaticResource Close}" FontSize="15"
                             Foreground="{DynamicResource ZAccent}" Margin="0,0,4,0" Click="OnPageAdd"
                             ToolTip="Dodaj" AutomationProperties.Name="Dodaj" />
-                    <TextBlock Text="Ustawienia" Style="{StaticResource Heading}" FontSize="32" Margin="0,0,0,-4"
+                    <TextBlock Text="Ustawienia" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadL}" Margin="0,0,0,-4"
                                VerticalAlignment="Center" />
                 </DockPanel>
 
@@ -95,6 +95,19 @@
                                     <Button x:Name="DefaultBtn" DockPanel.Dock="Right" Content="Ustaw jako domyślną" Style="{StaticResource Btn}" Click="OnMakeDefault" />
                                     <TextBlock x:Name="DefaultState" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
                                 </DockPanel>
+                            </Border>
+                            <TextBlock Text="Wygląd okna" Style="{StaticResource Label}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <Border HorizontalAlignment="Left" CornerRadius="11" Padding="2" Background="{DynamicResource ZBg}"
+                                            BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
+                                        <ListBox x:Name="LookList" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Seg}"
+                                                 Background="Transparent" BorderThickness="0" SelectionChanged="OnChanged" DisplayMemberPath="Name">
+                                            <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                        </ListBox>
+                                    </Border>
+                                    <TextBlock x:Name="LookNote" Style="{StaticResource Muted}" Margin="2,8,0,0" />
+                                </StackPanel>
                             </Border>
                             <TextBlock Text="Karty" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">

@@ -62,11 +62,12 @@
             </Setter>
         </Style>
 
-        <!-- headings: a calligraphic face that ships with Windows (Gabriola), Segoe Script if it's missing.
-             Gabriola draws small for its size and has one weight, so headings are larger and regular. -->
+        <!-- headings: in the classic look a calligraphic face that ships with Windows (Gabriola), Segoe Script if it's
+             missing; it draws small for its size and has one weight. The other looks use the interface's own face.
+             Face, weight and sizes come from App.ApplyTheme. -->
         <Style x:Key="Heading" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Gabriola, Segoe Script, Segoe UI" />
-            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="FontFamily" Value="{DynamicResource HeadFont}" />
+            <Setter Property="FontWeight" Value="{DynamicResource HeadWeight}" />
             <Setter Property="Typography.StandardLigatures" Value="True" />
             <Setter Property="Typography.ContextualAlternates" Value="True" />
             <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />

@@ -26,7 +26,7 @@ public static class WindowRect
             return new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight);
         var m = src.CompositionTarget.TransformFromDevice;
         // the visible content, not the raw window: a maximized window hangs past the screen edge
-        if (w.Content is FrameworkElement c && c.IsLoaded && c.ActualWidth > 0)
+        if (w.Content is FrameworkElement c && c.IsLoaded && c.ActualWidth > 0 && PresentationSource.FromVisual(c) != null)
             return new Rect(m.Transform(c.PointToScreen(new Point())), m.Transform(c.PointToScreen(new Point(c.ActualWidth, c.ActualHeight))));
         return new Rect(m.Transform(new Point(r.Left, r.Top)), m.Transform(new Point(r.Right, r.Bottom)));
     }

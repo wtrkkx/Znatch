@@ -88,7 +88,7 @@
                     <Path Data="{StaticResource ZLogo}" Stroke="{DynamicResource ZText}" StrokeThickness="3"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                           Stretch="Uniform" Width="30" Height="30" HorizontalAlignment="Left" />
-                    <TextBlock x:Name="StepTitle" Margin="0,12,0,-4" Style="{StaticResource Heading}" FontSize="40" />
+                    <TextBlock x:Name="StepTitle" Margin="0,12,0,-4" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadXL}" />
                     <TextBlock x:Name="StepSub" Margin="0,6,0,0" Style="{StaticResource Muted}" FontSize="13" />
                 </StackPanel>
 

@@ -29,6 +29,8 @@ public partial class MainWindow
 
         try
         {
+            // the measurements below are the classic look's; the other three have their own check (--smoke-looks)
+            S.Look = "classic"; OnSettingsChanged();
             await AdBlock.LoadAsync();
             log.Add($"INFO adblock list: {AdBlock.Count} domains");
 
@@ -323,6 +325,11 @@ public partial class MainWindow
             // a sign-in pop-up from a panel (like "Continue with Google") stays attached to the panel
             if (_panelViews.TryGetValue("Claude", out var claudePanel) && claudePanel.View.CoreWebView2 is { } pc)
             {
+                // from a plain page in that panel: claude.ai at times answers with a Cloudflare check whose
+                // Cross-Origin-Opener-Policy cuts window.opener, whatever Znatch does
+                var panelHome = pc.Source;
+                pc.Navigate("https://example.com/?panel");
+                await Until(() => pc.Source.Contains("?panel") && pc.DocumentTitle == "Example Domain", 10000);
                 await pc.ExecuteScriptAsync("window.__znPop = window.open('https://example.com/?signin', 'signin', 'width=480,height=600')");
                 PopupWindow? pop = null;
                 await Until(() => (pop = Application.Current.Windows.OfType<PopupWindow>().FirstOrDefault()) is { Core: not null }, 8000);
@@ -332,6 +339,8 @@ public partial class MainWindow
                 await pc.ExecuteScriptAsync("window.__znPop && window.__znPop.close()");
                 await Until(() => !Application.Current.Windows.OfType<PopupWindow>().Any(), 4000);
                 Check("the pop-up closes when the site closes it", !Application.Current.Windows.OfType<PopupWindow>().Any());
+                foreach (var left in Application.Current.Windows.OfType<PopupWindow>().ToList()) left.Close(); // one failure stays one failure
+                pc.Navigate(panelHome);
             }
             else Check("Claude panel is loaded", false);
             // …and from a normal tab: a floating card instead of a new tab

@@ -62,6 +62,7 @@ public record SpaceDef(string Id, string Name, string Glyph, bool Fresh, string?
 public sealed class Settings
 {
     public bool TopTabs { get; set; }
+    public string Look { get; set; } = "a"; // the window's look: classic, a, b or c (Looks.cs)
     public bool Folded { get; set; }
     public string Theme { get; set; } = "system"; // key of App.Themes
     public string Engine { get; set; } = "DuckDuckGo";
