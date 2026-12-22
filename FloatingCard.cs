@@ -29,7 +29,7 @@ public abstract class FloatingCard : Window
     readonly Border _progressBar = new() { Height = 2, CornerRadius = new CornerRadius(1), VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0 };
     protected bool IsClosing;
 
-    const double PageRadius = 12;
+    readonly double PageRadius = Look.Current.Classic ? 12 : 8;
 
     protected FloatingCard(Window owner, double width, double height, string glyph)
     {
@@ -68,7 +68,7 @@ public abstract class FloatingCard : Window
         _glyph.Text = glyph;
         _glyph.FontFamily = (FontFamily)Application.Current.FindResource("Icons");
         _glyph.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
-        var tile = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 0, 12, 0) };
+        var tile = new Border { Width = 30, Height = 30, Margin = new Thickness(0, 0, 12, 0) }.R(9);
         tile.SetResourceReference(Border.BackgroundProperty, "ZField");
         var tileGrid = new Grid();
         tileGrid.Children.Add(_glyph);
@@ -123,7 +123,7 @@ public abstract class FloatingCard : Window
             Dim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
             // rises into place and settles (a window can't scale, so it glides)
             BeginAnimation(TopProperty, new DoubleAnimation(Top + 26, Top, TimeSpan.FromMilliseconds(380))
-                { EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } });
+                { EasingFunction = new LookEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } });
         };
         Closed += (_, _) => { IsClosing = true; Dim.Close(); View.Dispose(); };
     }

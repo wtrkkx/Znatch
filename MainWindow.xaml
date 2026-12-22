@@ -865,7 +865,7 @@
                 <Popup x:Name="Suggest" DockPanel.Dock="Top" PlacementTarget="{Binding ElementName=AddressBox}"
                        Placement="Bottom" HorizontalOffset="-12" VerticalOffset="2" AllowsTransparency="True"
                        PopupAnimation="Fade" StaysOpen="True" Width="464">
-                    <Border Background="{DynamicResource ZSurface}" CornerRadius="16" Padding="6" Margin="12,0,12,14"
+                    <Border Background="{DynamicResource ZSurface}" CornerRadius="{DynamicResource R16}" Padding="6" Margin="12,0,12,14"
                             BorderThickness="1" BorderBrush="{DynamicResource ZEdge}">
                         <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.3" /></Border.Effect>
                         <ListBox x:Name="SuggestList" Background="Transparent" BorderThickness="0"
@@ -878,7 +878,7 @@
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="ListBoxItem">
-                                                <Border x:Name="B" CornerRadius="10" Padding="11,7" Margin="0,1" Background="Transparent">
+                                                <Border x:Name="B" CornerRadius="{DynamicResource R10}" Padding="11,7" Margin="0,1" Background="Transparent">
                                                     <ContentPresenter />
                                                 </Border>
                                                 <ControlTemplate.Triggers>
@@ -920,12 +920,12 @@
                         <Button.RenderTransform><ScaleTransform x:Name="AskScale" /></Button.RenderTransform>
                         <StackPanel Orientation="Horizontal">
                             <Image x:Name="AskLogo" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
-                            <TextBlock x:Name="AskLabel" Margin="8,0,0,0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                            <TextBlock x:Name="AskLabel" Margin="8,0,0,0" FontSize="12.5" FontWeight="{DynamicResource WName}" VerticalAlignment="Center"
                                        Foreground="{DynamicResource ZText}" />
                         </StackPanel>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
-                                <Border x:Name="B" CornerRadius="10" Padding="9,6,12,6" Background="{DynamicResource ZSurface}"
+                                <Border x:Name="B" CornerRadius="{DynamicResource R10}" Padding="9,6,12,6" Background="{DynamicResource ZSurface}"
                                         BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
                                     <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.28" /></Border.Effect>
                                     <ContentPresenter />
@@ -986,13 +986,13 @@
                     </Button>
                     <Popup x:Name="ShieldPop" PlacementTarget="{Binding ElementName=ShieldBtn}" Placement="Bottom" VerticalOffset="6"
                            HorizontalOffset="-250" StaysOpen="False" AllowsTransparency="True" PopupAnimation="None">
-                        <Border x:Name="ShieldCard" Width="300" Margin="12" CornerRadius="14" Padding="16,14" Background="{DynamicResource ZSurface}"
+                        <Border x:Name="ShieldCard" Width="300" Margin="12" CornerRadius="{DynamicResource R14}" Padding="16,14" Background="{DynamicResource ZSurface}"
                                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.85,0">
                             <Border.RenderTransform><ScaleTransform x:Name="ShieldScale" /></Border.RenderTransform>
                             <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="5" Direction="270" Opacity="0.3" /></Border.Effect>
                             <StackPanel>
                                 <DockPanel>
-                                    <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="9" Background="{DynamicResource ZTint}" Margin="0,0,11,0">
+                                    <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="{DynamicResource R9}" Background="{DynamicResource ZTint}" Margin="0,0,11,0">
                                         <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="{DynamicResource ZAccent}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
@@ -1001,13 +1001,13 @@
                                         <TextBlock x:Name="ShieldStats" FontSize="11.5" Foreground="{DynamicResource ZMuted}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </DockPanel>
-                                <TextBlock Text="Na tej stronie" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" Margin="0,14,0,2" />
+                                <TextBlock Text="Na tej stronie" FontSize="11" FontWeight="{DynamicResource WName}" Foreground="{DynamicResource ZMuted}" Margin="0,14,0,2" />
                                 <CheckBox x:Name="SiteAds" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Blokuj reklamy"
                                           AutomationProperties.Name="Blokuj reklamy na tej stronie" />
                                 <CheckBox x:Name="SiteTracking" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Blokuj śledzenie"
                                           AutomationProperties.Name="Blokuj śledzenie na tej stronie" />
                                 <Border Height="1" Background="{DynamicResource ZStroke}" Margin="0,10,0,8" />
-                                <TextBlock Text="Wszędzie" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" Margin="0,0,0,2" />
+                                <TextBlock Text="Wszędzie" FontSize="11" FontWeight="{DynamicResource WName}" Foreground="{DynamicResource ZMuted}" Margin="0,0,0,2" />
                                 <CheckBox x:Name="AllAds" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Bloker reklam"
                                           AutomationProperties.Name="Bloker reklam wszędzie" />
                                 <CheckBox x:Name="AllTracking" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Ochrona przed śledzeniem"
@@ -1058,7 +1058,7 @@
                         <Button Style="{StaticResource Row}" Click="OnMarksToggle" Padding="10,4" AutomationProperties.Name="Zwiń lub rozwiń zakładki">
                             <DockPanel>
                                 <TextBlock x:Name="MarksChevron" DockPanel.Dock="Right" FontFamily="{StaticResource Icons}" FontSize="9" Opacity="0.5" VerticalAlignment="Center" />
-                                <TextBlock Text="Zakładki" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ZMuted}" />
+                                <TextBlock Text="Zakładki" FontSize="11.5" FontWeight="{DynamicResource WName}" Foreground="{DynamicResource ZMuted}" />
                             </DockPanel>
                         </Button>
                         <TextBlock x:Name="MarksEmpty" Text="Upuść tu kartę, by dodać zakładkę" FontSize="11.5" Margin="12,2,10,6"
@@ -1180,9 +1180,9 @@
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                               Stretch="Uniform" Width="34" Height="34" />
                         </StackPanel>
-                        <Border x:Name="StartMode" HorizontalAlignment="Center" Margin="0,10,0,0" CornerRadius="9" Padding="12,5"
+                        <Border x:Name="StartMode" HorizontalAlignment="Center" Margin="0,10,0,0" CornerRadius="{DynamicResource R9}" Padding="12,5"
                                 Background="{DynamicResource ZTint}" Visibility="Collapsed">
-                            <TextBlock x:Name="StartModeText" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock x:Name="StartModeText" FontSize="12" FontWeight="{DynamicResource WName}" />
                         </Border>
 
                         <Grid x:Name="StartBox" Height="56" Margin="0,26,0,0">
@@ -1195,7 +1195,7 @@
                                 <Button.RenderTransform><ScaleTransform /></Button.RenderTransform>
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
-                                        <Border x:Name="H" CornerRadius="10" Padding="4" Background="Transparent">
+                                        <Border x:Name="H" CornerRadius="{DynamicResource R10}" Padding="4" Background="Transparent">
                                             <StackPanel Orientation="Horizontal">
                                                 <Border x:Name="StartBadge" Width="30" Height="30" CornerRadius="8" Background="Transparent">
                                                     <Image Source="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="6"
@@ -1216,7 +1216,7 @@
                             <Popup x:Name="EnginePop" PlacementTarget="{Binding ElementName=StartBox}" Placement="Bottom" VerticalOffset="6"
                                    HorizontalOffset="-12" AllowsTransparency="True" PopupAnimation="Fade" StaysOpen="False"
                                    Closed="OnEngineMenuClosed">
-                                <Border Background="{DynamicResource ZSurface}" CornerRadius="14" Padding="6" Margin="12,0,12,14"
+                                <Border Background="{DynamicResource ZSurface}" CornerRadius="{DynamicResource R14}" Padding="6" Margin="12,0,12,14"
                                         BorderThickness="1" BorderBrush="{DynamicResource ZEdge}">
                                     <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270" Opacity="0.28" /></Border.Effect>
                                     <ListBox x:Name="EngineList" Background="Transparent" BorderThickness="0" MaxHeight="440"
@@ -1225,7 +1225,7 @@
                                             <GroupStyle>
                                                 <GroupStyle.HeaderTemplate>
                                                     <DataTemplate>
-                                                        <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Margin="10,8,0,4"
+                                                        <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="{DynamicResource WName}" Margin="10,8,0,4"
                                                                    Foreground="{DynamicResource ZMuted}" />
                                                     </DataTemplate>
                                                 </GroupStyle.HeaderTemplate>
@@ -1240,7 +1240,7 @@
                                                 <Setter Property="Template">
                                                     <Setter.Value>
                                                         <ControlTemplate TargetType="ListBoxItem">
-                                                            <Border x:Name="B" CornerRadius="9" Padding="8,6" Margin="0,1" Background="Transparent">
+                                                            <Border x:Name="B" CornerRadius="{DynamicResource R9}" Padding="8,6" Margin="0,1" Background="Transparent">
                                                                 <DockPanel>
                                                                     <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="8" Margin="0,0,12,0" Background="Transparent">
                                                                         <Image Source="{Binding Logo}" Margin="5" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -1248,7 +1248,7 @@
                                                                     <TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="{StaticResource Icons}"
                                                                                Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0" />
                                                                     <StackPanel VerticalAlignment="Center">
-                                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                                        <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WName}" />
                                                                         <TextBlock Text="{Binding Note}" FontSize="11.5" Foreground="{DynamicResource ZMuted}" />
                                                                     </StackPanel>
                                                                 </DockPanel>
@@ -1335,8 +1335,8 @@
                 <!-- a tab dragged over the page: drop it to open it next to the others -->
                 <Popup x:Name="DropPop" PlacementTarget="{Binding ElementName=Host}" Placement="Relative" AllowsTransparency="True"
                        IsHitTestVisible="False" Focusable="False">
-                    <Border CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource ZAccent}" Background="{DynamicResource ZTint}" IsHitTestVisible="False">
-                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="10" Padding="14,9" Background="{DynamicResource ZSurface}">
+                    <Border CornerRadius="{DynamicResource R14}" BorderThickness="2" BorderBrush="{DynamicResource ZAccent}" Background="{DynamicResource ZTint}" IsHitTestVisible="False">
+                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="{DynamicResource R10}" Padding="14,9" Background="{DynamicResource ZSurface}">
                             <TextBlock Text="Upuść, aby otworzyć obok (do 4 stron)" FontWeight="SemiBold" />
                         </Border>
                     </Border>
@@ -1380,7 +1380,7 @@
         <Popup x:Name="Toast" PlacementTarget="{Binding ElementName=Host}" Placement="Relative"
                AllowsTransparency="True" StaysOpen="True" IsHitTestVisible="False">
             <Border x:Name="ToastBody" Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
-                    CornerRadius="14" Padding="16,11" Margin="16" RenderTransformOrigin="0.5,0.5">
+                    CornerRadius="{DynamicResource R14}" Padding="16,11" Margin="16" RenderTransformOrigin="0.5,0.5">
                 <Border.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform />
@@ -1391,7 +1391,7 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="ToastIcon" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="{DynamicResource ZAccent}"
                                VerticalAlignment="Center" Margin="0,0,10,0" />
-                    <TextBlock x:Name="ToastText" Foreground="{DynamicResource ZText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ToastText" Foreground="{DynamicResource ZText}" FontWeight="{DynamicResource WName}" VerticalAlignment="Center" />
                 </StackPanel>
             </Border>
         </Popup>

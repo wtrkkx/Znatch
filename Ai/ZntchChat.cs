@@ -57,7 +57,7 @@ public sealed class ZntchChat : Border, IAskSurface
 
         _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
-        _askCard = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Margin = new Thickness(12, 6, 12, 0), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1.2) };
+        _askCard = new Border { Padding = new Thickness(12), Margin = new Thickness(12, 6, 12, 0), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1.2) }.R(14);
         _askCard.SetResourceReference(BackgroundProperty, "ZField");
         _askCard.SetResourceReference(BorderBrushProperty, "ZAccent");
         _askText.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
@@ -78,8 +78,8 @@ public sealed class ZntchChat : Border, IAskSurface
         aboutRow.Children.Add(drop);
         aboutRow.Children.Add(new TextBlock { Text = "", FontSize = 12, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, FontFamily = (FontFamily)Application.Current.FindResource("Icons") });
         aboutRow.Children.Add(_aboutText);
-        _about = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 3, 4, 3), Margin = new Thickness(12, 6, 12, 0), Child = aboutRow, Visibility = Visibility.Collapsed };
-        _about.Background = ChatRender.Glass();
+        _about = new Border { Padding = new Thickness(10, 3, 4, 3), Margin = new Thickness(12, 6, 12, 0), Child = aboutRow, Visibility = Visibility.Collapsed }.R(12);
+        ChatRender.Glass(_about);
 
         _send = Action("\uE74A", "Wyślij (Enter)", Send, accent: true);
         _stop = Action("\uE71A", "Zatrzymaj od razu (Esc)", ZntchBrain.Stop, accent: false);
@@ -92,6 +92,8 @@ public sealed class ZntchChat : Border, IAskSurface
             else if (e.Key == Key.Escape && ZntchBrain.Running) { ZntchBrain.Stop(); e.Handled = true; }
         };
         _input.Background = Brushes.Transparent;
+        FitInput();
+        _input.IsKeyboardFocusedChanged += (_, _) => FitInput();
         _input.SetResourceReference(TextBox.ForegroundProperty, "ZText");
         _input.SetResourceReference(TextBox.CaretBrushProperty, "ZText");
         System.Windows.Automation.AutomationProperties.SetName(_input, $"Napisz do {ZntchBrain.Name}");
@@ -114,9 +116,9 @@ public sealed class ZntchChat : Border, IAskSurface
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { foreach (var f in files) AddPicture(Pictures.FromFile(f)); e.Handled = true; }
             else if (e.Data.GetData(DataFormats.Bitmap) is System.Windows.Media.Imaging.BitmapSource b) { AddPicture(Pictures.From(b)); e.Handled = true; }
         };
-        var inputBox = new Border { CornerRadius = new CornerRadius(18), Margin = new Thickness(12, 8, 12, 6), Padding = new Thickness(2, 2, 4, 2), Child = inputRow, BorderThickness = new Thickness(1) };
-        inputBox.SetResourceReference(BackgroundProperty, "ZField");
-        inputBox.SetResourceReference(BorderBrushProperty, "ZEdge");
+        _inputBox = new Border { Margin = new Thickness(12, 8, 12, 6), Padding = new Thickness(2, 2, 4, 2), Child = inputRow, BorderThickness = new Thickness(1) }.R(18);
+        _inputBox.SetResourceReference(BackgroundProperty, "ZField");
+        FitInput();
         var foot = new DockPanel { Margin = new Thickness(14, 0, 14, 10) };
         _cost.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         _modeBtn = ModeButton();
@@ -150,7 +152,7 @@ public sealed class ZntchChat : Border, IAskSurface
         foot.Children.Add(_cost);
 
         var inner = _inner;
-        foreach (var (el, dock) in new (UIElement, Dock)[] { (head, Dock.Top), (_previewBox, Dock.Top), (_agents, Dock.Top), (foot, Dock.Bottom), (inputBox, Dock.Bottom), (_thumbs, Dock.Bottom), (_about, Dock.Bottom), (_askCard, Dock.Bottom), (_choiceCard, Dock.Bottom) })
+        foreach (var (el, dock) in new (UIElement, Dock)[] { (head, Dock.Top), (_previewBox, Dock.Top), (_agents, Dock.Top), (foot, Dock.Bottom), (_inputBox, Dock.Bottom), (_thumbs, Dock.Bottom), (_about, Dock.Bottom), (_askCard, Dock.Bottom), (_choiceCard, Dock.Bottom) })
         {
             DockPanel.SetDock(el, dock);
             inner.Children.Add(el);
@@ -162,6 +164,7 @@ public sealed class ZntchChat : Border, IAskSurface
         ZntchBrain.Changed += OnChanged;
         SubAgents.Active.CollectionChanged += OnAgentsChanged;
         MainWindow.ThemeChanged += Render;
+        MainWindow.ThemeChanged += FitInput;
         ZntchBrain.Surfaces.Insert(0, this);
         ZntchBrain.Preview = ShowPreview;
         foreach (var v in SubAgents.Active) v.PropertyChanged += OnAgentProp;
@@ -183,6 +186,7 @@ public sealed class ZntchChat : Border, IAskSurface
         ZntchBrain.Changed -= OnChanged;
         SubAgents.Active.CollectionChanged -= OnAgentsChanged;
         MainWindow.ThemeChanged -= Render;
+        MainWindow.ThemeChanged -= FitInput;
         foreach (var v in SubAgents.Active) v.PropertyChanged -= OnAgentProp;
         ZntchBrain.Surfaces.Remove(this);
         if (ZntchBrain.Preview == ShowPreview) ZntchBrain.Preview = null;
@@ -192,13 +196,23 @@ public sealed class ZntchChat : Border, IAskSurface
         if (Instance == this) Instance = null;
     }
 
+    Border? _inputBox;
+
+    // The new looks draw one field: no box and underline of the text box's own inside it; its edge says it has the keyboard
+    void FitInput()
+    {
+        bool classic = Look.Current.Classic;
+        if (classic) _input.ClearValue(Control.TemplateProperty); else _input.Template = ChatRender.Bare;
+        _inputBox?.SetResourceReference(BorderBrushProperty, !classic && _input.IsKeyboardFocused ? "ZStrokeStrong" : "ZEdge");
+    }
+
     Button _modeBtn = null!;
 
     // the permission mode, like Claude Code's: a small pill on the bar, a menu to change it
     Button ModeButton()
     {
         var text = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
-        var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 9, 3), Child = text, BorderThickness = new Thickness(1) };
+        var face = new Border { Padding = new Thickness(9, 3, 9, 3), Child = text, BorderThickness = new Thickness(1) }.R(10);
         var b = new Button { Content = face, Cursor = Cursors.Hand, Focusable = false, Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
         void Paint()
         {
@@ -212,7 +226,7 @@ public sealed class ZntchChat : Border, IAskSurface
             }
             else
             {
-                face.Background = m == ZntchBrain.Modes.Auto ? ChatRender.Glass() : Brushes.Transparent;
+                if (m == ZntchBrain.Modes.Auto) ChatRender.Glass(face); else face.Background = Brushes.Transparent;
                 face.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
                 text.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
             }
@@ -257,7 +271,7 @@ public sealed class ZntchChat : Border, IAskSurface
     {
         var icon = new TextBlock { Text = glyph, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         icon.SetResourceReference(TextBlock.FontFamilyProperty, "Icons");
-        var face = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Child = icon };
+        var face = new Border { Width = 32, Height = 32, Child = icon }.R("Round");
         if (accent)
         {
             face.SetResourceReference(Border.BackgroundProperty, "ZAccent");
@@ -279,7 +293,7 @@ public sealed class ZntchChat : Border, IAskSurface
 
     // ---------- the preview inside the chat: you and ZntchAI look at the same page, nothing covers the browser ----------
 
-    readonly Border _previewBox = new() { Margin = new Thickness(12, 2, 12, 6), CornerRadius = new CornerRadius(12), ClipToBounds = true, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1) };
+    readonly Border _previewBox = new Border { Margin = new Thickness(12, 2, 12, 6), ClipToBounds = true, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1) }.R(12);
     WebView2? _preview; // docked at the top, outside the scrolling: a page window can't be clipped by WPF, so it never scrolls
     string? _previewUrl;
     internal string? PreviewUrl => _preview?.CoreWebView2?.Source ?? _previewUrl; // for the smoke test
@@ -335,7 +349,7 @@ public sealed class ZntchChat : Border, IAskSurface
     // a round icon button: no box, a soft circle on hover
     static Button Round(string glyph, string tip, Action click, double size = 30)
     {
-        var face = new Border { CornerRadius = new CornerRadius(size / 2), Background = Brushes.Transparent, Width = size, Height = size };
+        var face = new Border { Background = Brushes.Transparent, Width = size, Height = size }.R("Round");
         var icon = new TextBlock { Text = glyph, FontSize = size * 0.45, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 };
         icon.SetResourceReference(TextBlock.FontFamilyProperty, "Icons");
         icon.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
@@ -431,7 +445,7 @@ public sealed class ZntchChat : Border, IAskSurface
             remove.Margin = new Thickness(0, 2, 2, 0);
             if (remove.Content is Border face) face.SetResourceReference(Border.BackgroundProperty, "ZField");
             var cell = new Grid { Margin = new Thickness(0, 0, 6, 0) };
-            cell.Children.Add(new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Child = img, BorderThickness = new Thickness(1) });
+            cell.Children.Add(new Border { ClipToBounds = true, Child = img, BorderThickness = new Thickness(1) }.R(10));
             cell.Children.Add(remove);
             _thumbs.Children.Add(cell);
         }
@@ -525,7 +539,7 @@ public sealed class ZntchChat : Border, IAskSurface
             block.Add(l);
         }
         if (ZntchBrain.Running) StartLive();
-        _about.Background = ChatRender.Glass();
+        ChatRender.Glass(_about);
         _scroll.ScrollToEnd();
     }
 
@@ -565,7 +579,7 @@ public sealed class ZntchChat : Border, IAskSurface
         logo.HorizontalAlignment = HorizontalAlignment.Left;
         logo.Margin = new Thickness(0, 18, 0, 12);
         if (logo is ZntchLogo z) { z.Twinkle(true); z.Unloaded += (_, _) => z.Twinkle(false); } // nothing animates off screen
-        var title = new TextBlock { Text = $"Cześć, tu {ZntchBrain.Name}", FontFamily = ChatRender.Display, FontSize = 24, FontWeight = FontWeights.Light };
+        var title = new TextBlock { Text = $"Cześć, tu {ZntchBrain.Name}", FontFamily = ChatRender.Display, FontSize = Look.Current.Classic ? 24 : 20, FontWeight = Look.Current.Classic ? FontWeights.Light : FontWeights.Medium };
         var sub = new TextBlock { Text = "Szukam i czytam w swojej karcie w tle, Twoich nie ruszam. Zanim coś kupię, wyślę albo usunę, zapytam.", TextWrapping = TextWrapping.Wrap, Opacity = 0.65, Margin = new Thickness(0, 6, 0, 16), FontSize = 13 };
         foreach (var t in new[] { title, sub }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         var chips = new WrapPanel();
@@ -612,7 +626,7 @@ public sealed class ZntchChat : Border, IAskSurface
     // ---------- a question with answers to click, like Claude's ----------
 
     TaskCompletionSource<string?>? _choice;
-    readonly Border _choiceCard = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Margin = new Thickness(12, 6, 12, 0), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1.2) };
+    readonly Border _choiceCard = new Border { Padding = new Thickness(12), Margin = new Thickness(12, 6, 12, 0), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1.2) }.R(14);
 
     public Task<string?> Choose(string question, IReadOnlyList<string> options, CancellationToken stop)
     {
@@ -632,12 +646,12 @@ public sealed class ZntchChat : Border, IAskSurface
             foreach (var t in new[] { num, label }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
             var row = new DockPanel { Children = { num, label } };
             DockPanel.SetDock(num, Dock.Left);
-            var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 8, 10, 8), Child = row, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 6) };
+            var face = new Border { Padding = new Thickness(10, 8, 10, 8), Child = row, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 6) }.R(10);
             face.SetResourceReference(BackgroundProperty, "ZCard");
             face.SetResourceReference(BorderBrushProperty, "ZEdge");
             var b = new Button { Content = face, Cursor = Cursors.Hand, Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                                  Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
-            b.MouseEnter += (_, _) => { face.Background = ChatRender.Glass(); face.SetResourceReference(BorderBrushProperty, "ZAccent"); };
+            b.MouseEnter += (_, _) => { ChatRender.Glass(face); face.SetResourceReference(BorderBrushProperty, "ZHoverEdge"); };
             b.MouseLeave += (_, _) => { face.SetResourceReference(BackgroundProperty, "ZCard"); face.SetResourceReference(BorderBrushProperty, "ZEdge"); };
             b.Click += (_, _) => Choice(o);
             System.Windows.Automation.AutomationProperties.SetName(b, o);
@@ -654,7 +668,7 @@ public sealed class ZntchChat : Border, IAskSurface
         hint.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         _choiceCard.Child = new StackPanel { Children = { text, list, hint, own } };
         _choiceCard.SetResourceReference(BackgroundProperty, "ZField");
-        _choiceCard.SetResourceReference(BorderBrushProperty, "ZAccent");
+        _choiceCard.SetResourceReference(BorderBrushProperty, "ZAskEdge");
         _choiceCard.Visibility = Visibility.Visible;
         Motion.Enter(_choiceCard);
         Chime.Play();
@@ -741,10 +755,10 @@ public sealed class ZntchChat : Border, IAskSurface
         var body = new StackPanel { Children = { title, ZntchConfig.MemoryCard() } };
         var card = new Border
         {
-            Width = 360, CornerRadius = new CornerRadius(16), Padding = new Thickness(12), Margin = new Thickness(8, 4, 8, 14), BorderThickness = new Thickness(1),
+            Width = 360, Padding = new Thickness(12), Margin = new Thickness(8, 4, 8, 14), BorderThickness = new Thickness(1),
             Child = new ScrollViewer { Content = body, MaxHeight = 480, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = 0.35 },
-        };
+        }.R(16);
         card.SetResourceReference(BackgroundProperty, "ZSurface");
         card.SetResourceReference(BorderBrushProperty, "ZEdge");
         new System.Windows.Controls.Primitives.Popup

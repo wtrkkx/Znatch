@@ -1567,6 +1567,8 @@ public partial class MainWindow
             // ---------- downloads: Znatch's own card, never Edge's flyout (into the test folder, not your Downloads) ----------
             var dlTab = Open("https://example.com/?dl");
             await Until(() => dlTab.View?.CoreWebView2 != null && !dlTab.Loading, 15000);
+            log.Add($"INFO download: the page when the view is there: {dlTab.View?.CoreWebView2?.Source}");
+            await Until(() => dlTab.Title == "Example Domain", 15000); // the page itself, not the blank one before it: only then is the tab set up
             dlTab.View!.CoreWebView2.Profile.DefaultDownloadFolderPath = Store.Dir;
             await dlTab.View.CoreWebView2.ExecuteScriptAsync("var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hej']));a.download='znatch-test.txt';document.body.appendChild(a);a.click()");
             await Until(() => _dls.Count > 0 && _dls[0].Done, 10000);

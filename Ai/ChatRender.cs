@@ -25,6 +25,19 @@ public static class ChatRender
     // a read-only page of text without the text-box look (Windows' style draws a field around a focused box)
     static readonly ControlTemplate Plain = MakePlain();
 
+    // a text box that is only its text (scrolls when it gets long); what's around it draws the field
+    public static readonly ControlTemplate Bare = MakeBare();
+
+    static ControlTemplate MakeBare()
+    {
+        var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
+        host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, new TemplateBindingExtension(TextBox.VerticalScrollBarVisibilityProperty));
+        host.SetValue(UIElement.FocusableProperty, false);
+        var t = new ControlTemplate(typeof(TextBox)) { VisualTree = host };
+        t.Seal();
+        return t;
+    }
+
     static ControlTemplate MakePlain()
     {
         var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
@@ -57,14 +70,13 @@ public static class ChatRender
             SelectionBrush = new SolidColorBrush(ZMark.Accent) { Opacity = 0.35 },
         };
         box.SetResourceReference(Control.ForegroundProperty, "ZText");
-        var bubble = new Border { CornerRadius = new CornerRadius(16), Padding = line.Mine ? new Thickness(13, 8, 13, 8) : new Thickness(2, 4, 2, 4), Child = box };
+        var bubble = new Border { Padding = line.Mine ? new Thickness(13, 8, 13, 8) : new Thickness(2, 4, 2, 4), Child = box }.R(16);
         if (line.Mine)
         {
-            // your message on coloured glass: the theme's accent, see-through, a light edge on top
+            // your message on the right, tinted
             bubble.HorizontalAlignment = HorizontalAlignment.Right;
             bubble.MaxWidth = 300;
-            bubble.Background = Glass();
-            bubble.BorderBrush = Edge();
+            Glass(bubble, edge: true);
             bubble.BorderThickness = new Thickness(1);
         }
         var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
@@ -75,7 +87,7 @@ public static class ChatRender
                 try
                 {
                     var img = new Image { Source = Pictures.Load(Convert.FromBase64String(t), 0), MaxWidth = 140, MaxHeight = 110, Stretch = Stretch.Uniform };
-                    row.Children.Add(new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Margin = new Thickness(4, 0, 0, 0), Child = img });
+                    row.Children.Add(new Border { ClipToBounds = true, Margin = new Thickness(4, 0, 0, 0), Child = img }.R(10));
                 }
                 catch (Exception ex) when (ex is FormatException or NotSupportedException or System.IO.IOException) { }
             stack.Children.Add(row);
@@ -90,25 +102,12 @@ public static class ChatRender
         return stack;
     }
 
-    // liquid glass in the theme's colour: the accent at low alpha, lighter at the top
-    public static Brush Glass()
+    // your message, the page it's about, the answer under the pointer: glass in the theme's colour in the classic look, a flat tint in the others
+    public static Border Glass(Border b, bool edge = false)
     {
-        var a = ZMark.Accent;
-        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x5C, a.R, a.G, a.B), 0));
-        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x2E, a.R, a.G, a.B), 1));
-        g.Freeze();
-        return g;
-    }
-
-    static Brush Edge()
-    {
-        var a = ZMark.Accent;
-        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x99, 255, 255, 255), 0));
-        g.GradientStops.Add(new GradientStop(Color.FromArgb(0x55, a.R, a.G, a.B), 1));
-        g.Freeze();
-        return g;
+        b.SetResourceReference(Border.BackgroundProperty, "ZGlass");
+        if (edge) b.SetResourceReference(Border.BorderBrushProperty, "ZGlassEdge");
+        return b;
     }
 
     // one click: the whole answer on the clipboard (plain text, as written)
@@ -118,7 +117,7 @@ public static class ChatRender
         icon.SetResourceReference(TextBlock.FontFamilyProperty, "Icons");
         var label = new TextBlock { Text = "Kopiuj", FontSize = 11.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, label } };
-        var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 3, 9, 3), Child = row, Background = Brushes.Transparent, Opacity = 0.6 };
+        var face = new Border { Padding = new Thickness(8, 3, 9, 3), Child = row, Background = Brushes.Transparent, Opacity = 0.6 }.R(10);
         foreach (var t in new[] { icon, label }) t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         var b = new Button { Content = face, Cursor = Cursors.Hand, Focusable = false, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Kopiuj odpowiedź", Margin = new Thickness(-6, 0, 0, 0) };
         b.Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
@@ -281,7 +280,7 @@ public static class ChatRender
                 int level = h.Groups["h"].Length;
                 var head = new Paragraph
                 {
-                    FontFamily = Display, FontWeight = level <= 2 ? FontWeights.Bold : FontWeights.SemiBold,
+                    FontFamily = Display, FontWeight = level <= 2 && Look.Current.Classic ? FontWeights.Bold : FontWeights.SemiBold,
                     FontSize = doc.FontSize * (level switch { 1 => 1.4, 2 => 1.25, 3 => 1.1, _ => 1.0 }),
                     Margin = new Thickness(0, doc.Blocks.Count == 0 ? 0 : 10, 0, 6), LineHeight = double.NaN,
                 };
@@ -370,7 +369,7 @@ public static class ChatRender
                 grid.Children.Add(cell);
             }
         }
-        var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = grid, SnapsToDevicePixels = true };
+        var card = new Border { BorderThickness = new Thickness(1), Child = grid, SnapsToDevicePixels = true }.R(12);
         card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
         card.SetResourceReference(Border.BackgroundProperty, "ZCard");
         // the rounded corners cut the header's tint too
@@ -387,7 +386,7 @@ public static class ChatRender
             Padding = new Thickness(12, 10, 12, 10), IsTabStop = false,
         };
         box.SetResourceReference(Control.ForegroundProperty, "ZText");
-        var card = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Child = box };
+        var card = new Border { BorderThickness = new Thickness(1), Child = box }.R(10);
         card.SetResourceReference(Border.BackgroundProperty, "ZCard");
         card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
         return new BlockUIContainer(card) { Margin = new Thickness(0, 2, 0, 12) };
@@ -519,7 +518,7 @@ public static class ChatRender
         text.Children.Add(url);
         text.Children.Add(buttons);
         panel.Children.Add(text);
-        var card = new Border { CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 6, 0, 6), MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left, Child = panel, BorderThickness = new Thickness(1) };
+        var card = new Border { Margin = new Thickness(0, 6, 0, 6), MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left, Child = panel, BorderThickness = new Thickness(1) }.R(10);
         card.SetResourceReference(Border.BackgroundProperty, "ZCard");
         card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
         return card;

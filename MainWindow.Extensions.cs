@@ -315,10 +315,10 @@ public partial class MainWindow
     {
         var card = new Border
         {
-            Width = width, Margin = new Thickness(12), CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 14, 16, 14),
+            Width = width, Margin = new Thickness(12), Padding = new Thickness(16, 14, 16, 14),
             BorderThickness = new Thickness(1), RenderTransformOrigin = new Point(0.5, 0),
             Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 5, Direction = 270, Opacity = 0.3 },
-        };
+        }.R(14);
         card.SetResourceReference(Border.BackgroundProperty, "ZSurface");
         card.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
         card.SetResourceReference(TextElement.ForegroundProperty, "ZText");
@@ -332,7 +332,7 @@ public partial class MainWindow
     {
         var s = new ScaleTransform();
         card.RenderTransform = s;
-        var pop = new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
+        var pop = new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new LookEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
         s.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         s.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
         card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
@@ -340,7 +340,7 @@ public partial class MainWindow
 
     Border IconTile(string glyph)
     {
-        var tile = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+        var tile = new Border { Width = 30, Height = 30, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top }.R(9);
         tile.SetResourceReference(Border.BackgroundProperty, "ZTint");
         var g = new TextBlock { Text = glyph, FontFamily = (FontFamily)FindResource("Icons"), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         g.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");

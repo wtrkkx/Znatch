@@ -17,7 +17,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="B" CornerRadius="9" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="B" CornerRadius="{DynamicResource R9}" Background="Transparent" RenderTransformOrigin="0.5,0.5">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -37,13 +37,13 @@
         </Style>
         <Style x:Key="Pill" TargetType="Button">
             <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontWeight" Value="{DynamicResource WName}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource ZText}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="B" CornerRadius="9" Padding="12,7" Background="{DynamicResource ZField}"
+                        <Border x:Name="B" CornerRadius="{DynamicResource R9}" Padding="12,7" Background="{DynamicResource ZField}"
                                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -73,14 +73,15 @@
             <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
         </Style>
         <!-- shared by the main window, Settings and the link preview -->
-        <BackEase x:Key="Settle" EasingMode="EaseOut" Amplitude="0.6" />
+        <local:LookEase x:Key="Settle" Amplitude="0.6" />
+        <local:LookEase x:Key="Grow" Amplitude="0.6" Still="True" />
 
         <!-- visible keyboard focus: a rounded ring in the accent -->
         <Style x:Key="Focus">
             <Setter Property="Control.Template">
                 <Setter.Value>
                     <ControlTemplate>
-                        <Border CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource ZAccent}" Margin="-3" />
+                        <Border CornerRadius="{DynamicResource R12}" BorderThickness="2" BorderBrush="{DynamicResource ZAccent}" Margin="-3" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -94,7 +95,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="B" CornerRadius="10" Padding="14,8" Background="{DynamicResource ZField}"
+                        <Border x:Name="B" CornerRadius="{DynamicResource R10}" Padding="14,8" Background="{DynamicResource ZField}"
                                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform><ScaleTransform x:Name="S" /></Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -138,11 +139,11 @@
         <Style x:Key="Label" TargetType="TextBlock">
             <Setter Property="Margin" Value="4,18,0,8" />
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontWeight" Value="{DynamicResource WName}" />
             <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
         </Style>
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="CornerRadius" Value="{DynamicResource R16}" />
             <Setter Property="Background" Value="{DynamicResource ZField}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ZEdge}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -174,7 +175,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid Background="Transparent">
-                            <Border x:Name="B" CornerRadius="10" Margin="3" Background="Transparent" />
+                            <Border x:Name="B" CornerRadius="{DynamicResource R10}" Margin="3" Background="Transparent" />
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -243,7 +244,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="B" CornerRadius="9" Padding="16,6" Background="Transparent">
+                        <Border x:Name="B" CornerRadius="{DynamicResource RSeg}" Padding="16,6" Background="Transparent">
                             <ContentPresenter x:Name="C" Opacity="0.7" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -253,7 +254,7 @@
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="B" Property="Background" Value="{DynamicResource ZActive}" />
                                 <Setter TargetName="C" Property="Opacity" Value="1" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="FontWeight" Value="{DynamicResource WName}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -274,8 +275,8 @@
                         <StackPanel Width="92" RenderTransformOrigin="0.5,0.5">
                             <StackPanel.RenderTransform><ScaleTransform x:Name="S" /></StackPanel.RenderTransform>
                             <Grid Height="56">
-                                <Border x:Name="Ring" CornerRadius="15" BorderThickness="2" BorderBrush="Transparent" />
-                                <Border CornerRadius="12" Margin="3" BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
+                                <Border x:Name="Ring" CornerRadius="{DynamicResource R15}" BorderThickness="2" BorderBrush="Transparent" />
+                                <Border CornerRadius="{DynamicResource RTile}" Margin="3" BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
                                     <Border.Background><SolidColorBrush Color="{Binding Value.Bg}" /></Border.Background>
                                     <Grid Margin="9">
                                         <Border Width="40" Height="5" CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Top" Opacity="0.35">
@@ -294,8 +295,8 @@
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1.04" Duration="0:0:0.2" EasingFunction="{StaticResource Settle}" />
-                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1.04" Duration="0:0:0.2" EasingFunction="{StaticResource Settle}" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1.04" Duration="0:0:0.2" EasingFunction="{StaticResource Grow}" />
+                                            <DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1.04" Duration="0:0:0.2" EasingFunction="{StaticResource Grow}" />
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
@@ -326,7 +327,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="B" CornerRadius="10" Padding="10,7" Margin="0,1" Background="Transparent">
+                        <Border x:Name="B" CornerRadius="{DynamicResource R10}" Padding="10,7" Margin="0,1" Background="Transparent">
                             <DockPanel>
                                 <Border DockPanel.Dock="Left" Style="{StaticResource LogoBox}">
                                     <Image Source="{Binding Logo}" Margin="5" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -334,7 +335,7 @@
                                 <TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="{StaticResource Icons}"
                                            Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Opacity="0" />
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WName}" />
                                     <TextBlock Text="{Binding Note}" FontSize="11.5" Foreground="{DynamicResource ZMuted}" />
                                 </StackPanel>
                             </DockPanel>
@@ -344,7 +345,7 @@
                                 <Setter TargetName="B" Property="Background" Value="{DynamicResource ZHover}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZTint}" />
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource ZPick}" />
                                 <Setter TargetName="Check" Property="Opacity" Value="1" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -358,10 +359,10 @@
             <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
                 <DockPanel>
                     <!-- its glyph in a soft tile -->
-                    <Border DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="9" Margin="0,0,12,0" VerticalAlignment="Center"
-                            Background="{DynamicResource ZField}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                    <Border DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="{DynamicResource R9}" Margin="0,0,12,0" VerticalAlignment="Center"
+                            Background="{DynamicResource ZTile}" BorderBrush="{DynamicResource ZTileEdge}" BorderThickness="1">
                         <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource Icons}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource ZAccent}" />
+                                   Foreground="{DynamicResource ZGlyph}" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{Binding Label}" />
@@ -377,7 +378,7 @@
                 <Button DockPanel.Dock="Right" Content="{Binding Action}" Style="{StaticResource Btn}" IsEnabled="{Binding CanImport}"
                         AutomationProperties.Name="{Binding Name}" />
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WName}" />
                     <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" />
                 </StackPanel>
             </DockPanel>
@@ -396,7 +397,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border x:Name="Card" Margin="10,6,12,14" Padding="5" MinWidth="210" CornerRadius="12"
+                        <Border x:Name="Card" Margin="10,6,12,14" Padding="5" MinWidth="210" CornerRadius="{DynamicResource R12}"
                                 Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
                                 RenderTransformOrigin="0,0">
                             <Border.RenderTransform><ScaleTransform /></Border.RenderTransform>
@@ -440,7 +441,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
                         <Grid>
-                            <Border x:Name="Row" CornerRadius="8" Padding="10,7,12,7" Background="Transparent">
+                            <Border x:Name="Row" CornerRadius="{DynamicResource R8}" Padding="10,7,12,7" Background="Transparent">
                                 <DockPanel>
                                     <TextBlock x:Name="Tick" DockPanel.Dock="Left" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                FontSize="11" Width="20" VerticalAlignment="Center" Visibility="Collapsed"
@@ -459,7 +460,7 @@
                             <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-6" VerticalOffset="-12" AllowsTransparency="True"
                                    Focusable="False" PopupAnimation="None"
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                                <Border Margin="10,6,12,14" Padding="5" MinWidth="190" CornerRadius="12"
+                                <Border Margin="10,6,12,14" Padding="5" MinWidth="190" CornerRadius="{DynamicResource R12}"
                                         Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}" BorderThickness="1"
                                         TextElement.FontFamily="Segoe UI Variable Text, Segoe UI" TextElement.FontSize="13">
                                     <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.32" /></Border.Effect>

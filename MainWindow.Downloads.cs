@@ -119,10 +119,10 @@ public partial class MainWindow
 
         var card = new Border
         {
-            Width = 352, CornerRadius = new CornerRadius(16), Padding = new Thickness(8, 8, 8, 10), Margin = new Thickness(10, 6, 10, 16),
+            Width = 352, Padding = new Thickness(8, 8, 8, 10), Margin = new Thickness(10, 6, 10, 16),
             BorderThickness = new Thickness(1), Child = stack,
             Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 5, Direction = 270, Opacity = 0.35 },
-        };
+        }.R(16);
         card.SetResourceReference(Border.BackgroundProperty, "ZSurface");
         card.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
         card.SetResourceReference(TextElement.ForegroundProperty, "ZText");
@@ -169,7 +169,7 @@ public partial class MainWindow
         var visible = new BooleanToVisibilityConverter();
         var icon = new TextBlock { Text = "", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 12, 0) };
         icon.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");
-        var name = new TextBlock { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis }.NameWeight();
         name.SetBinding(TextBlock.TextProperty, new Binding(nameof(Dl.Name)) { Source = d });
         name.SetBinding(ToolTipProperty, new Binding(nameof(Dl.File)) { Source = d });
         var status = new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0) };
@@ -202,7 +202,7 @@ public partial class MainWindow
         row.Children.Add(cancel);
         row.Children.Add(show);
         row.Children.Add(texts);
-        var tile = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(6, 7, 2, 7), Background = Brushes.Transparent, Child = row, Cursor = Cursors.Hand };
+        var tile = new Border { Padding = new Thickness(6, 7, 2, 7), Background = Brushes.Transparent, Child = row, Cursor = Cursors.Hand }.R(10);
         tile.MouseEnter += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "ZHover");
         tile.MouseLeave += (_, _) => tile.Background = Brushes.Transparent;
         // a finished file opens with its own program, as in any browser

@@ -939,7 +939,7 @@ public partial class MainWindow : Window
         var scale = (ScaleTransform)g.Children[0];
         var move = (TranslateTransform)g.Children[1];
         ToastBody.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
-        var pop = new DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(380)) { EasingFunction = new BackEase { Amplitude = 0.9, EasingMode = EasingMode.EaseOut } };
+        var pop = new DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(380)) { EasingFunction = new LookEase { Amplitude = 0.9, EasingMode = EasingMode.EaseOut } };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
         move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-12, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
@@ -982,13 +982,13 @@ public partial class MainWindow : Window
         S.TopTabs = !S.TopTabs;
         S.Save();
         ApplyLayout();
-        var spring = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
+        var spring = new LookEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
         var tr = (TranslateTransform)Strip.RenderTransform;
         tr.BeginAnimation(TranslateTransform.XProperty, S.TopTabs ? null : new DoubleAnimation(-16, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring });
         tr.BeginAnimation(TranslateTransform.YProperty, S.TopTabs ? new DoubleAnimation(-12, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring } : null);
         Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
         ((RotateTransform)LayoutBtn.RenderTransform).BeginAnimation(RotateTransform.AngleProperty,
-            new DoubleAnimation(S.TopTabs ? 0 : 90, S.TopTabs ? 90 : 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } });
+            new DoubleAnimation(S.TopTabs ? 0 : 90, S.TopTabs ? 90 : 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new LookEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } });
     }
 
     void OnLayoutClick(object sender, RoutedEventArgs e)

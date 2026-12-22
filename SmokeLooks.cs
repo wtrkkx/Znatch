@@ -42,6 +42,8 @@ public partial class MainWindow
             var second = new Tab { Url = "https://example.com/", Title = "Example Domain" };
             _tabs.Add(second);
 
+            if (only?.StartsWith("parts") == true) { Activate(page); await LookPartsCheck(only, page, Check); Note("DONE"); return; }
+
             foreach (var id in Look.All.Select(x => x.Id).Where(x => only == null || only == x))
             {
                 S.Look = id; S.Theme = "czern"; OnSettingsChanged();
@@ -127,6 +129,91 @@ public partial class MainWindow
         }
         catch (Exception ex) { Note("FAIL exception: " + ex); }
         finally { Close(); }
+    }
+
+    // "parts-a-czern": Settings, the welcome screen, chat, menus and cards in one look and theme
+    async Task LookPartsCheck(string which, Tab page, Action<string, bool> Check)
+    {
+        var (id, theme) = (which.Split('-')[1], which.Split('-')[2]);
+        string File_(string name) => $"ui-part-{id}-{theme}-{name}.png";
+        void Card(FrameworkElement el, string name) // pop-ups don't show in a window's capture
+        {
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth + 40, (int)el.ActualHeight + 40, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bmp.Render(el);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+            using var f = File.Create(Path.Combine(Store.Dir, File_(name))); enc.Save(f);
+        }
+        static System.Windows.Media.Color Of(object b) => b is System.Windows.Media.SolidColorBrush s ? s.Color : default;
+
+        // the way there: Settings open in the classic look, the look picked in its own list
+        S.Look = "classic"; S.Theme = theme; OnSettingsChanged(); await Task.Delay(400);
+        var set = new SettingsWindow(this, OnSettingsChanged); set.Show(); await Task.Delay(700);
+        double before = set.TabLook.ActualHeight;
+        Check($"{which}: classic Settings keep their corners ({set.CardBox.CornerRadius})", set.CardBox.CornerRadius == new CornerRadius(22));
+        set.LookList.SelectedIndex = id == "a" ? 1 : 2; await Task.Delay(900);
+        Check($"{which}: open Settings follow the switch ({set.CardBox.CornerRadius}, rows {before:0} → {set.TabLook.ActualHeight:0})",
+              S.Look == id && set.CardBox.CornerRadius == new CornerRadius(14) && set.TabLook.ActualHeight < before);
+        Check($"{which}: the highlight covers the chosen row ({set.TabInd.ActualHeight:0} / {set.TabLook.ActualHeight:0})", Math.Abs(set.TabInd.ActualHeight - set.TabLook.ActualHeight) < 1);
+        var sel = Of(set.TabInd.Background);
+        Check($"{which}: the chosen category can be told apart ({sel} on {Of(set.CardBox.Background)})", sel.A is > 15 and < 255);
+        foreach (var (tab, name) in new[] { (set.TabLook, "look"), (set.TabSearch, "search"), (set.TabPanels, "panels"), (set.TabCustom, "custom"), (set.TabPrivacy, "privacy"), (set.TabAi, "ai"), (set.TabKeys, "keys") })
+        {
+            tab.IsChecked = true; await Task.Delay(600);
+            ShotOf(set, File_("set-" + name));
+        }
+        set.TabAi.IsChecked = true; await Task.Delay(400);
+        set.PageAi.ScrollToVerticalOffset(set.AiAgents.TranslatePoint(new Point(), (UIElement)set.PageAi.Content).Y - 40); await Task.Delay(500);
+        ShotOf(set, File_("set-agents"));
+        set.Close(); await Task.Delay(300);
+
+        var w = new WelcomeWindow(this, OnSettingsChanged); w.Show(); await Task.Delay(900);
+        foreach (int step in new[] { 0, 1, 2, 4 }) { w.GoTo(step); await Task.Delay(700); ShotOf(w, File_("welcome-" + step)); }
+        w.GoTo(4); await Task.Delay(200);
+        w.NextBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Task.Delay(500);
+
+        var menu = new ContextMenu { PlacementTarget = Frame, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, HorizontalOffset = 300, VerticalOffset = 200 };
+        menu.Items.Add(new MenuItem { Header = "Nowa karta", Icon = "\uE710", InputGestureText = "Ctrl+T" });
+        menu.Items.Add(new MenuItem { Header = "Przypnij", Icon = "\uE718" });
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "Wycisz stronę", IsCheckable = true, IsChecked = true });
+        menu.Items.Add(new MenuItem { Header = "Zamknij", IsEnabled = false });
+        menu.IsOpen = true; await Task.Delay(500); Card(menu, "menu"); menu.IsOpen = false;
+        OpenShield(); await Task.Delay(500); Card(ShieldCard, "shield"); ShieldPop.IsOpen = false;
+        // a real download (into the test folder) from a loaded page. Only one: a page's second one without a click asks first
+        var dl = Open("https://example.com/?dl");
+        for (int i = 0; i < 150 && dl.Title != "Example Domain"; i++) await Task.Delay(100);
+        dl.View!.CoreWebView2.Profile.DefaultDownloadFolderPath = Store.Dir;
+        await dl.View.CoreWebView2.ExecuteScriptAsync("var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hej']));a.download='test.txt';document.body.appendChild(a);a.click()");
+        for (int i = 0; i < 50 && !(_dls.Count > 0 && _dls[0].Done); i++) await Task.Delay(100);
+        Check($"{which}: a download shows in Znatch's card", _dls.Count > 0 && _dls[0].Done && _dlPop?.IsOpen == true);
+        Close(dl); Activate(page);
+        ShowDownloads(true); await Task.Delay(400); Card((FrameworkElement)_dlPop!.Child, "downloads"); ShowDownloads(false);
+
+        // the chat (nothing is sent anywhere: lines are put in by hand)
+        S.AiEnabled = true; S.AgentIntroduced = true; UpdateAgentButton(); await Task.Delay(300);
+        var chat = OpenZntchPanel(); await Task.Delay(900);
+        Shot(File_("chat-hello"));
+        Znatch.Agents.ZntchBrain.Add("ty", "Porównaj mx master 4 i 3s");
+        Znatch.Agents.ZntchBrain.Add("krok", "read_page {}");
+        Znatch.Agents.ZntchBrain.Add(S.AgentName, "MX Master 4 ma **haptykę**.\n\n## Porównanie\n\n| | 3S | 4 |\n|---|---|---|\n| Bateria | 70 dni | 70 dni |\n| Haptyka | nie | tak |\n\n- **3S**, jeśli chcesz taniej.");
+        chat.SetAbout(page, null); await Task.Delay(1500);
+        Shot(File_("chat"));
+        var ask = chat.Ask("Wysłać formularz na example.com?", true, CancellationToken.None); await Task.Delay(900);
+        Shot(File_("chat-ask"));
+        chat.CancelAsk(); await Task.Delay(300);
+        Check($"{which}: an unanswered request for permission means no", ask.IsCompleted && ask.Result == 0);
+        var pick = chat.Choose("Którą opcję wybierasz?", ["Otwórz cennik", "Zleć badaczowi"], CancellationToken.None); await Task.Delay(900);
+        Shot(File_("chat-choice"));
+        chat.Pick(1); await Task.Delay(300);
+        Check($"{which}: picking an answer works", pick.IsCompleted && pick.Result == "Zleć badaczowi");
+        // the chat stays open while the look changes: its message box goes back and forth
+        var input = FindChild<TextBox>(chat, b => b.AcceptsReturn)!;
+        input.Text = "pierwsza\ndruga"; bool bare = input.Template == Znatch.Agents.ChatRender.Bare;
+        S.Look = "classic"; OnSettingsChanged(); await Task.Delay(400);
+        bool boxed = input.Template != Znatch.Agents.ChatRender.Bare;
+        S.Look = id; OnSettingsChanged(); await Task.Delay(400);
+        Check($"{which}: the open chat's message box follows the look and keeps its text", bare && boxed && input.Template == Znatch.Agents.ChatRender.Bare && input.Text == "pierwsza\ndruga" && input.ActualHeight > 45);
+        Shot(File_("chat-typed"));
     }
 }
 #endif

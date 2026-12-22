@@ -61,15 +61,17 @@ public static class ZntchConfig
 
     static TextBlock Label(string text)
     {
-        var t = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 6) };
+        var t = new TextBlock { Text = text, Margin = new Thickness(0, 14, 0, 6) }.NameWeight();
         t.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         return t;
     }
 
     static Border Card(UIElement child)
     {
-        var b = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 6), Child = child };
-        b.SetResourceReference(Border.BackgroundProperty, "ZCard");
+        var b = new Border { Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 6), Child = child }.R(14);
+        b.SetResourceReference(Border.BackgroundProperty, "ZGroup");
+        b.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
+        b.SetResourceReference(Border.BorderThicknessProperty, "GroupLine");
         return b;
     }
 
@@ -107,14 +109,14 @@ public static class ZntchConfig
             var icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
             var chevron = new TextBlock { Text = "", FontFamily = icons, FontSize = 10, Width = 16, VerticalAlignment = VerticalAlignment.Center };
             var folder = new TextBlock { Text = "", FontFamily = icons, FontSize = 14, Margin = new Thickness(2, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            var name = new TextBlock { Text = topic, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = topic, VerticalAlignment = VerticalAlignment.Center }.NameWeight();
             var count = new TextBlock { Text = $"  {notes.Count}", FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
             chevron.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
             folder.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");
             name.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
             count.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
-            var head = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(6, 6, 6, 6), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand,
-                                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { chevron, folder, name, count } } };
+            var head = new Border { Padding = new Thickness(6, 6, 6, 6), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand,
+                                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { chevron, folder, name, count } } }.R(10);
             head.MouseEnter += (_, _) => head.SetResourceReference(Border.BackgroundProperty, "ZHover");
             head.MouseLeave += (_, _) => head.Background = Brushes.Transparent;
             var leaves = new StackPanel();
@@ -147,7 +149,7 @@ public static class ZntchConfig
             row.Children.Add(icon);
             row.Children.Add(del);
             row.Children.Add(text);
-            var face = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 4, 6), Child = row, Background = Brushes.Transparent };
+            var face = new Border { Padding = new Thickness(10, 6, 4, 6), Child = row, Background = Brushes.Transparent }.R(10);
             face.MouseEnter += (_, _) => face.SetResourceReference(Border.BackgroundProperty, "ZHover");
             face.MouseLeave += (_, _) => face.Background = Brushes.Transparent;
             return face;
@@ -203,7 +205,7 @@ public static class ZntchConfig
                 DockPanel.SetDock(seg, Dock.Right);
                 row.Children.Add(seg);
                 var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), ToolTip = def.Description };
-                var title = new TextBlock { Text = ToolName(name), FontWeight = FontWeights.SemiBold };
+                var title = new TextBlock { Text = ToolName(name) }.NameWeight();
                 title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
                 text.Children.Add(title);
                 var sub = Muted(name + (Locked.TryGetValue(name, out var note) ? "  ·  🔒 " + note : ""), 11);
@@ -213,7 +215,7 @@ public static class ZntchConfig
                 rows.Children.Add(row);
             }
             var asking = tools.Count(t => Permissions.Of(t) != Permissions.Allow);
-            var header = new TextBlock { FontWeight = FontWeights.SemiBold };
+            var header = new TextBlock().NameWeight();
             header.Inlines.Add(new System.Windows.Documents.Run(group));
             header.Inlines.Add(new System.Windows.Documents.Run($"   {tools.Length} narzędzi" + (asking > 0 ? $" · {asking} pyta lub wyłączone" : " · wszystkie dozwolone")) { FontWeight = FontWeights.Normal, FontSize = 11.5 });
             header.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
@@ -350,7 +352,7 @@ public static class ZntchConfig
             row.Children.Add(icon);
             row.Children.Add(actions);
             var text = new StackPanel();
-            var title = new TextBlock { Text = s.Name, FontWeight = FontWeights.SemiBold };
+            var title = new TextBlock { Text = s.Name }.NameWeight();
             title.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
             text.Children.Add(title);
             var tools = s.Tools ?? [];
@@ -495,12 +497,12 @@ public static class ZntchConfig
 
         Border Shell(UIElement child, string tip, Action click)
         {
-            var b = new Border { Width = 206, MinHeight = 150, CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Margin = new Thickness(0, 0, 10, 10),
+            var b = new Border { Width = 206, MinHeight = 150, Padding = new Thickness(12), Margin = new Thickness(0, 0, 10, 10),
                                  BorderThickness = new Thickness(1), Child = child, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = tip,
-                                 RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+                                 RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) }.R(14);
             b.SetResourceReference(Border.BackgroundProperty, "ZField");
             b.SetResourceReference(Border.BorderBrushProperty, "ZEdge");
-            // a gentle lift under the pointer
+            // under the pointer: a gentle lift in the classic look, only a clearer edge in the others
             var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
             void Lift(double to)
             {
@@ -508,7 +510,7 @@ public static class ZntchConfig
                 foreach (var dp in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
                     st.BeginAnimation(dp, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
             }
-            b.MouseEnter += (_, _) => { Lift(1.025); b.SetResourceReference(Border.BorderBrushProperty, "ZAccent"); };
+            b.MouseEnter += (_, _) => { if (Look.Current.Classic) Lift(1.025); b.SetResourceReference(Border.BorderBrushProperty, "ZHoverEdge"); };
             b.MouseLeave += (_, _) => { Lift(1); b.SetResourceReference(Border.BorderBrushProperty, "ZEdge"); };
             b.MouseLeftButtonUp += (_, _) => click();
             System.Windows.Automation.AutomationProperties.SetName(b, tip);
@@ -517,10 +519,11 @@ public static class ZntchConfig
 
         FrameworkElement Badge(string glyph)
         {
-            var g = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), HorizontalAlignment = HorizontalAlignment.Left,
+            var g = new Border { Width = 38, Height = 38, HorizontalAlignment = HorizontalAlignment.Left,
                                  Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
-                                                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White } };
-            g.Background = new LinearGradientBrush(Color.FromRgb(0xB6, 0x7C, 0xFF), Color.FromRgb(0x7A, 0xA2, 0xFF), 45);
+                                                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }.R(19);
+            g.SetResourceReference(Border.BackgroundProperty, "ZBadge");
+            ((TextBlock)g.Child).SetResourceReference(TextBlock.ForegroundProperty, "ZBadgeInk");
             return g;
         }
 

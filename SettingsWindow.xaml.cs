@@ -80,13 +80,14 @@ public partial class SettingsWindow : Window
         // backdrop fades, the card springs up from slightly smaller and lower
         Backdrop.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.5, Ms(220)));
         var g = (TransformGroup)CardBox.RenderTransform;
-        var spring = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut };
+        var spring = new LookEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut };
         var pop = new DoubleAnimation(0.92, 1, Ms(380)) { EasingFunction = spring };
         ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleYProperty, pop);
         ((TranslateTransform)g.Children[1]).BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(24, 0, Ms(380)) { EasingFunction = spring });
         CardBox.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(180)));
         MoveIndicator(animate: false);
+        Tabs.SizeChanged += (_, s) => { if (s.HeightChanged) MoveIndicator(animate: true); }; // another look, other rows
         Tor.FindPortAsync().ContinueWith(t => Dispatcher.Invoke(() => ShowTor(t.Result)));
     }
 
@@ -230,7 +231,7 @@ public partial class SettingsWindow : Window
         if (tab.ActualHeight < 1) { Dispatcher.InvokeAsync(() => MoveIndicator(false), System.Windows.Threading.DispatcherPriority.Loaded); return; }
         double y = tab.TranslatePoint(new Point(), Tabs).Y;
         var tr = (TranslateTransform)TabInd.RenderTransform;
-        var ease = new BackEase { Amplitude = 0.25, EasingMode = EasingMode.EaseOut };
+        var ease = new LookEase { Amplitude = 0.25, EasingMode = EasingMode.EaseOut };
         if (!animate) { TabInd.Height = tab.ActualHeight; tr.Y = y; return; }
         TabInd.BeginAnimation(HeightProperty, new DoubleAnimation(tab.ActualHeight, Ms(320)) { EasingFunction = ease });
         tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, Ms(320)) { EasingFunction = ease });
@@ -527,7 +528,7 @@ public partial class SettingsWindow : Window
         SheetGlyph.Text = glyph;
         SheetBody.Content = form(HideSheet);
         Sheet.Visibility = Visibility.Visible;
-        var pop = new DoubleAnimation(0.94, 1, Ms(260)) { EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
+        var pop = new DoubleAnimation(0.94, 1, Ms(260)) { EasingFunction = new LookEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
         var scale = (ScaleTransform)SheetCard.RenderTransform;
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);

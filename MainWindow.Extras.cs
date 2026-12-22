@@ -79,7 +79,7 @@ public partial class MainWindow
         if (!AskBtn.IsMouseOver) _askHoverAt = DateTime.MaxValue;
         if (!wasOpen)
         {
-            var pop = new DoubleAnimation(0.85, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } };
+            var pop = new DoubleAnimation(0.85, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new LookEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } };
             AskScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
             AskScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
             AskBtn.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));

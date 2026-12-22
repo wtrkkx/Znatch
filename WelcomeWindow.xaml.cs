@@ -64,7 +64,7 @@ public partial class WelcomeWindow : Window
     {
         Backdrop.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.55, Ms(260)));
         var g = (TransformGroup)CardBox.RenderTransform;
-        var spring = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
+        var spring = new LookEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
         var pop = new DoubleAnimation(0.94, 1, Ms(420)) { EasingFunction = spring };
         ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         ((ScaleTransform)g.Children[0]).BeginAnimation(ScaleTransform.ScaleYProperty, pop);
@@ -95,7 +95,7 @@ public partial class WelcomeWindow : Window
             var dot = (Rectangle)Dots.Children[k];
             dot.SetResourceReference(Shape.FillProperty, k == i ? "ZAccent" : "ZStrokeStrong");
             dot.BeginAnimation(WidthProperty, new DoubleAnimation(k == i ? 22 : 6, Ms(animate ? 260 : 0))
-                { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } });
+                { EasingFunction = new LookEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } });
         }
         if (!animate) return;
         // pose to pose: the new step slides in from the side you're heading to

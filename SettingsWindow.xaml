@@ -17,7 +17,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border Background="Transparent" Padding="14,10" Margin="0,1">
+                        <Border Background="Transparent" Padding="{DynamicResource NavPad}" Margin="0,1">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center" />
                                 <ContentPresenter x:Name="C" VerticalAlignment="Center" Opacity="0.7" />
@@ -29,7 +29,7 @@
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="C" Property="Opacity" Value="1" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="FontWeight" Value="{DynamicResource WName}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -43,7 +43,7 @@
         <Border x:Name="Backdrop" Background="#000000" Opacity="0" MouseLeftButtonDown="OnBackdropClick" />
 
         <!-- the popup card, like Search's page preview -->
-        <Border x:Name="CardBox" Width="920" CornerRadius="22" Background="{DynamicResource ZSurface}"
+        <Border x:Name="CardBox" Width="920" CornerRadius="{DynamicResource R22}" Background="{DynamicResource ZPop}"
                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center"
                 RenderTransformOrigin="0.5,0.5" Opacity="0">
             <Border.RenderTransform>
@@ -59,7 +59,7 @@
                             ToolTip="Zamknij (Esc)" AutomationProperties.Name="Zamknij ustawienia" />
                     <!-- "+" in the top corner: what can be added on this page (a theme, a panel, a connector, an agent) -->
                     <Button x:Name="PageAdd" DockPanel.Dock="Right" Content="&#xE710;" Style="{StaticResource Close}" FontSize="15"
-                            Foreground="{DynamicResource ZAccent}" Margin="0,0,4,0" Click="OnPageAdd"
+                            Foreground="{DynamicResource ZGlyph}" Margin="0,0,4,0" Click="OnPageAdd"
                             ToolTip="Dodaj" AutomationProperties.Name="Dodaj" />
                     <TextBlock Text="Ustawienia" Style="{StaticResource Heading}" FontSize="{DynamicResource HeadL}" Margin="0,0,0,-4"
                                VerticalAlignment="Center" />
@@ -68,8 +68,8 @@
                 <!-- categories down the left, like system settings; a highlight glides to the chosen one -->
                 <ScrollViewer DockPanel.Dock="Left" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False" Width="196">
                     <Grid Margin="16,16,8,16" VerticalAlignment="Top">
-                        <Border x:Name="TabInd" CornerRadius="10" VerticalAlignment="Top" Background="{DynamicResource ZActive}"
-                                BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
+                        <Border x:Name="TabInd" CornerRadius="{DynamicResource R10}" VerticalAlignment="Top" Background="{DynamicResource ZSel}"
+                                BorderBrush="{DynamicResource ZSelEdge}" BorderThickness="1">
                             <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
                         </Border>
                         <StackPanel x:Name="Tabs" Orientation="Vertical">
@@ -99,7 +99,7 @@
                             <TextBlock Text="Wygląd okna" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <Border HorizontalAlignment="Left" CornerRadius="11" Padding="2" Background="{DynamicResource ZBg}"
+                                    <Border HorizontalAlignment="Left" CornerRadius="{DynamicResource R11}" Padding="2" Background="{DynamicResource ZBg}"
                                             BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
                                         <ListBox x:Name="LookList" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Seg}"
                                                  Background="Transparent" BorderThickness="0" SelectionChanged="OnChanged" DisplayMemberPath="Name">
@@ -113,7 +113,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <DockPanel>
-                                        <Border DockPanel.Dock="Right" CornerRadius="11" Padding="2" Background="{DynamicResource ZBg}"
+                                        <Border DockPanel.Dock="Right" CornerRadius="{DynamicResource R11}" Padding="2" Background="{DynamicResource ZBg}"
                                                 BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
                                             <ListBox x:Name="Layout" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Seg}"
                                                      Background="Transparent" BorderThickness="0" SelectionChanged="OnChanged">
@@ -137,7 +137,7 @@
                                         <GroupStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Margin="2,4,0,8"
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="{DynamicResource WName}" Margin="2,4,0,8"
                                                                Foreground="{DynamicResource ZMuted}" />
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
@@ -159,7 +159,7 @@
                                         <GroupStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Margin="10,8,0,4"
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="{DynamicResource WName}" Margin="10,8,0,4"
                                                                Foreground="{DynamicResource ZMuted}" />
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
@@ -211,7 +211,7 @@
                                             <DataTemplate>
                                                 <DockPanel Margin="0,4">
                                                     <Button DockPanel.Dock="Right" Content="Usuń" Style="{StaticResource Btn}" Click="OnRemovePanel" />
-                                                    <TextBlock VerticalAlignment="Center"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Url, Mode=OneWay}" Foreground="{DynamicResource ZMuted}" /></TextBlock>
+                                                    <TextBlock VerticalAlignment="Center"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="{DynamicResource WName}" /><Run Text="  " /><Run Text="{Binding Url, Mode=OneWay}" Foreground="{DynamicResource ZMuted}" /></TextBlock>
                                                 </DockPanel>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -233,7 +233,7 @@
                                         <GroupStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Margin="0,6,0,4"
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="{DynamicResource WName}" Margin="0,6,0,4"
                                                                Foreground="{DynamicResource ZMuted}" />
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
@@ -386,7 +386,7 @@
                                         <GroupStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Margin="0,8,0,4"
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="{DynamicResource WName}" Margin="0,8,0,4"
                                                                Foreground="{DynamicResource ZMuted}" />
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
@@ -419,14 +419,14 @@
         <!-- a small floating card over settings for the "+" forms (panel, theme, note) -->
         <Grid x:Name="Sheet" Visibility="Collapsed">
             <Border Background="#000000" Opacity="0.35" MouseLeftButtonDown="OnSheetShade" />
-            <Border x:Name="SheetCard" Width="340" CornerRadius="18" Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}"
+            <Border x:Name="SheetCard" Width="340" CornerRadius="{DynamicResource R18}" Background="{DynamicResource ZSurface}" BorderBrush="{DynamicResource ZEdge}"
                     BorderThickness="1" Padding="18,14,18,18" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                 <Border.RenderTransform><ScaleTransform /></Border.RenderTransform>
                 <Border.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="6" Direction="270" Opacity="0.35" /></Border.Effect>
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <Button DockPanel.Dock="Right" Content="&#xE711;" Style="{StaticResource Close}" Click="OnSheetClose" ToolTip="Zamknij (Esc)" AutomationProperties.Name="Zamknij" />
-                        <TextBlock x:Name="SheetGlyph" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="{DynamicResource ZAccent}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock x:Name="SheetGlyph" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="{DynamicResource ZGlyph}" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <TextBlock x:Name="SheetTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </DockPanel>
                     <ContentControl x:Name="SheetBody" Focusable="False" />

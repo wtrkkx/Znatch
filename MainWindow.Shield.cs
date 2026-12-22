@@ -33,7 +33,7 @@ public partial class MainWindow
         if (ShieldPop.IsOpen) { ShieldPop.IsOpen = false; return; }
         FillShield(t);
         ShieldPop.IsOpen = true;
-        var pop = new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
+        var pop = new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new LookEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
         ShieldScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         ShieldScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
         ShieldCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));

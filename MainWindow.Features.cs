@@ -88,7 +88,7 @@ public partial class MainWindow
     // a small pop when you switch engine or mode — only then, never on a plain refresh
     void PopEngineButton()
     {
-        var pop = new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(340)) { EasingFunction = new BackEase { Amplitude = 0.7, EasingMode = EasingMode.EaseOut } };
+        var pop = new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(340)) { EasingFunction = new LookEase { Amplitude = 0.7, EasingMode = EasingMode.EaseOut } };
         var sc = (ScaleTransform)StartEngineBtn.RenderTransform;
         sc.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         sc.BeginAnimation(ScaleTransform.ScaleYProperty, pop);

@@ -201,8 +201,9 @@ public partial class App : Application
         var ink = Color.FromRgb(0x0A, 0x0A, 0x0A);
         r["ZOnAccent"] = Solid(Oklch.Contrast(ink, t.Accent) >= Oklch.Contrast(Colors.White, t.Accent) ? ink : Colors.White);
         // Fluent control radii, if its templates pick them up dynamically
-        r["ControlCornerRadius"] = new CornerRadius(10);
-        r["OverlayCornerRadius"] = new CornerRadius(14);
+        r["ControlCornerRadius"] = new CornerRadius(look.Classic ? 10 : 8);
+        r["OverlayCornerRadius"] = new CornerRadius(look.Classic ? 14 : 11);
+        LookParts.Fill(r, look.Classic, textC, t.Accent, Dark);
         return true;
     }
 
@@ -225,7 +226,7 @@ public partial class App : Application
 
     static Color Rgb(int hex) => Color.FromRgb((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
 
-    static SolidColorBrush Solid(Color c, double alpha = 1)
+    internal static SolidColorBrush Solid(Color c, double alpha = 1)
     {
         var b = new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), c.R, c.G, c.B));
         b.Freeze();
