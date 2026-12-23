@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // previews, pop-ups, panels and the AI card ask the browser's per-site switches, like the tabs do
         PageShield.AdsOn = (host, priv) => S.AdBlock && !(priv ? _privAdsOff : S.AdBlockOff).Contains(host);
+        PageShield.AdsOffSites = priv => priv ? _privAdsOff : S.AdBlockOff;
         PageShield.TrackOn = (host, priv) => S.AntiTracking && !(priv ? _privTrackingOff : S.TrackingOff).Contains(host);
         PageShield.CookiesOn = (host, priv) => S.HideCookies && !(priv ? _privCookiesOff : S.CookiesOff).Contains(host);
         BuildCards();
@@ -412,7 +413,7 @@ public partial class MainWindow : Window
         {
             if (!e.IsRedirected)
             {
-                UpdateCosmetic(t, core, e.Uri); // the ad-hiding styles follow the site being opened
+                UpdateCosmetic(t, core);
                 t.BlockedAds = t.BlockedTrackers = 0;
                 if (e.Uri != t.CleanedTo) t.CleanedLinks = 0; // the cleaned address keeps its "cleaned" note
                 t.CleanedTo = null;
@@ -700,7 +701,7 @@ public partial class MainWindow : Window
         if (t.View is not { } v) return;
         t.View = null;
         t.Suspended = false; // the favicon stays: a sleeping tab still shows its site
-        t.CosmeticScript = t.DarkScript = t.Mask = null; // they lived in that engine page; the next one starts without them
+        t.Styles = new(); t.DarkScript = t.Mask = null; // they lived in that engine page; the next one starts without them
         Host.Children.Remove(v);
         v.Dispose();
     }
@@ -928,11 +929,12 @@ public partial class MainWindow : Window
             : $"{t.Host}: Znatch przedstawia się jako {BrowserMask.Name(mask)}");
     }
 
-    // the generic ad-hiding styles: on while ads are blocked on the site being opened, off where you allowed ads
-    async void UpdateCosmetic(Tab t, CoreWebView2 c, string? url = null)
+    // the ad-hiding styles follow the switches; call it for every tab before the reload that shows a change
+    async void UpdateCosmetic(Tab t, CoreWebView2 c) => await PageShield.Cosmetic(c, t.Private, t.Styles);
+
+    void UpdateCosmetics()
     {
-        var host = url != null ? PageShield.HostOf(url) : t.Host;
-        t.CosmeticScript = await PageShield.Cosmetic(c, PageShield.AdsOn(host, t.Private), t.CosmeticScript);
+        foreach (var t in _tabs) if (t.View?.CoreWebView2 is { } c) UpdateCosmetic(t, c);
     }
 
     async void InjectHidden(Tab t)
@@ -1565,6 +1567,7 @@ public partial class MainWindow : Window
             Item(site, "Blokuj reklamy", () =>
             {
                 Flip(S.AdBlockOff, t.Host);
+                UpdateCosmetics();
                 t.View?.CoreWebView2?.Reload();
                 ShowToast("", S.AdBlockOff.Contains(t.Host) ? $"Reklamy na {t.Host} odblokowane" : $"Blokuję reklamy na {t.Host}");
             }, check: !S.AdBlockOff.Contains(t.Host));

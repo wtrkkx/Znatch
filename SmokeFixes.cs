@@ -47,7 +47,7 @@ public partial class MainWindow
         await Until(() => t is { Loading: false, Title: "Example Domain" });
         async Task<string> Js(string js) => t.View?.CoreWebView2 is { } c ? await c.ExecuteScriptAsync(js) : "";
         var brands = await Js("JSON.stringify(navigator.userAgentData?.brands)");
-        bool hid = t.CosmeticScript != null;
+        bool hid = t.Styles.Key != "";
         Activate(page); await Task.Delay(300);
         t.ScrollY = 0; Release(t);
         Check("the tab was released", t.View == null);
@@ -56,7 +56,7 @@ public partial class MainWindow
         await Until(() => t.View?.CoreWebView2 != null);
         t.View!.CoreWebView2.NavigationStarting += (_, _) => starts++;
         await Until(() => !t.Loading && t.View?.CoreWebView2.Source == site); await Task.Delay(600);
-        Check("a woken tab still hides ads", hid && t.CosmeticScript != null);
+        Check("a woken tab still hides ads", hid && t.Styles.Key != "");
         Check($"a woken tab is still seen as Chrome, in one load ({starts})", t.Mask == BrowserMask.Chrome && starts <= 1 && brands.Length > 4 && await Js("JSON.stringify(navigator.userAgentData?.brands)") == brands);
         S.SiteMasks.Remove("example.com");
 

@@ -22,7 +22,7 @@ public static class BrowserGuide
               Przestrzeń prywatna nic nie zapisuje.
             - Podział widoku: kilka stron obok siebie.
             - Panele boczne (pasek po prawej): ChatGPT, Claude, komunikatory, muzyka i inne; własny panel z dowolną stroną: Ustawienia → Panele → „+”.
-            - Prywatność: karta prywatna, karta przez Tor (gdy działa Tor Browser albo usługa tor), blokowanie reklam i śledzenia (tarcza przy adresie),
+            - Prywatność: karta prywatna, karta przez Tor (gdy działa Tor Browser albo usługa tor), blokowanie reklam (też w filmach na YouTube) i śledzenia (tarcza przy adresie),
               usuwanie śledzących dodatków z linków (utm, fbclid).
             - Okna o ciasteczkach: Znatch sam je odrzuca albo ukrywa, nigdy nie akceptuje (Ustawienia → Prywatność). Gdy strona przez to źle działa,
               wyłącz to dla niej w tarczy przy adresie.

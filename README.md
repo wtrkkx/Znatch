@@ -20,7 +20,7 @@ Zainstalowany Znatch raz dziennie pyta GitHuba o numer najnowszej wersji i pokaz
 
 - **Karty** z boku albo u góry, grupy, przypięte karty z zapisanym adresem, podział widoku na kilka stron. Nieużywane karty zasypiają i oddają pamięć.
 - **Przestrzenie**: osobne zestawy kart z własną nazwą, motywem i profilem.
-- **Prywatność**: blokowanie reklam i śledzenia (EasyList, EasyPrivacy i własne reguły), odrzucanie albo ukrywanie okien o ciasteczkach (EasyList Cookie), usuwanie śledzących dodatków z linków, karty prywatne i karty przez Tor.
+- **Prywatność**: blokowanie reklam i śledzenia (EasyList, EasyPrivacy i własne reguły), także reklam w filmach na YouTube, odrzucanie albo ukrywanie okien o ciasteczkach (EasyList Cookie), usuwanie śledzących dodatków z linków, karty prywatne i karty przez Tor.
 - **Ochrona** przed fałszywymi captchami, które każą wkleić polecenie do systemu, oraz przed reklamami i podejrzanymi plikami na stronach z „zadaniami do odblokowania linku”.
 - **Panele boczne** z czatami, muzyką i dowolną własną stroną.
 - **Rozszerzenia Chrome** ze sklepu albo z pliku `.zip` / `.crx`.
@@ -45,7 +45,7 @@ dotnet run
 
 Okno instalatora to osobny mały program w `installer/ui`, a pliki i skróty układa pod spodem Inno Setup (`installer/Znatch.iss`). Z `ZNATCH_INSTALLER_TEST=1` powstaje instalator „ZnatchTest”, który nie rusza prawdziwego Znatch.
 
-Testy uruchamia wersja Debug: pełny `Znatch.exe --smoke`, szybkie `Znatch.exe --smoke-looks a` (także `classic`, `c`, `switch`, `fixes`, `fixes2`). Ustaw wcześniej `ZNATCH_DATA` na pusty folder, żeby test nie działał na Twoich danych.
+Testy uruchamia wersja Debug: pełny `Znatch.exe --smoke`, szybkie `Znatch.exe --smoke-looks a` (także `classic`, `c`, `switch`, `fixes`, `fixes2`, `cookies`, `youtube`). Ustaw wcześniej `ZNATCH_DATA` na pusty folder, żeby test nie działał na Twoich danych.
 
 ## Cudze części
 

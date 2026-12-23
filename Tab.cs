@@ -103,7 +103,7 @@ public sealed class Tab : INotifyPropertyChanged
     public DateTime PickingAt { get; set; } // when the hide picker started (its permission expires)
     public DateTime LastPeek { get; set; } // previews a page asks for are limited to one a second
     public string? DarkScript { get; set; }
-    public string? CosmeticScript { get; set; } // id of the generic ad-hiding style script, when ads are blocked here // id of the injected "dark site" script, replaced when the list changes
+    public PageShield.AdStyles Styles { get; set; } = new(); // the ad-hiding script in this tab's engine page
 
     // Alt held: the number that Alt+1…9 jumps to, shown over the tab
     string? _badge;

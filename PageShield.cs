@@ -43,23 +43,41 @@ public static class PageShield
             ? env.CreateWebResourceResponse(null, 403, "Blocked", "")
             : env.CreateWebResourceResponse(null, 307, "Blocked", "Location: about:blank#zn-blocked");
 
-    // the generic ad-hiding styles on or off for the next document; returns the script id to keep
-    public static async Task<string?> Cosmetic(CoreWebView2 c, bool want, string? id)
+    // sites where ads are allowed; the argument: a private page
+    public static Func<bool, IEnumerable<string>> AdsOffSites = _ => Settings.Current.AdBlockOff;
+
+    // the ad-hiding script one engine page has now
+    public sealed class AdStyles { public string Key = ""; public Task<string>? Id; }
+
+    // in a frame, the site you are on decides
+    const string AtSite = """
+        const up=location.ancestorOrigins,at=(up?.length?new URL(up[up.length-1]).hostname:location.hostname).replace(/^www\./,'');
+        """;
+
+    // The generic ad-hiding styles and YouTube's own part, kept up to date. The script itself knows the sites where
+    // ads are allowed: taking it away when such a site starts to load is too late for that load.
+    public static async Task Cosmetic(CoreWebView2 c, bool priv, AdStyles s)
     {
+        var off = System.Text.Json.JsonSerializer.Serialize(AdsOffSites(priv).Order(StringComparer.Ordinal));
+        var key = Settings.Current.AdBlock ? off : "";
+        if (key == s.Key) return;
+        var old = s.Id;
+        s.Key = key;
         try
         {
-            if (want && id == null) return await c.AddScriptToExecuteOnDocumentCreatedAsync(AdBlock.CosmeticScript);
-            if (!want && id != null) { c.RemoveScriptToExecuteOnDocumentCreated(id); return null; }
+            s.Id = key == "" ? null : c.AddScriptToExecuteOnDocumentCreatedAsync(
+                "(()=>{try{" + AtSite + "if(" + off + ".includes(at))return}catch(_){}\n" + AdBlock.CosmeticScript + ";\n" + YouTube.Script + ";\n})()");
+            if (old != null) c.RemoveScriptToExecuteOnDocumentCreated(await old);
+            if (s.Id != null) await s.Id;
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // closed meanwhile
-        return id;
     }
 
     // everything above for a page outside the tabs; call it before the first navigation
     public static async Task Attach(CoreWebView2 core, CoreWebView2Environment env, bool priv = false)
     {
         string nav = "";
-        string? cosmetic = null;
+        var styles = new AdStyles();
         Cookies.Attach(core, priv);
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += (_, e) =>
@@ -82,10 +100,10 @@ public static class PageShield
                 _ = System.Windows.Application.Current.Dispatcher.InvokeAsync(() => { try { core.Navigate(clean); } catch (ArgumentException) { } });
                 return;
             }
-            cosmetic = await Cosmetic(core, AdsOn(host, priv), cosmetic);
+            await Cosmetic(core, priv, styles);
         };
         try { if (Settings.Current.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
-        cosmetic = await Cosmetic(core, Settings.Current.AdBlock, cosmetic);
+        await Cosmetic(core, priv, styles);
     }
 }

@@ -74,6 +74,7 @@ public partial class MainWindow
         if ((S.AdBlock || S.AntiTracking) && !AdBlock.Loaded) _ = AdBlock.LoadAsync();
         if (S.HideCookies && !Cookies.Loaded) _ = Cookies.LoadAsync();
         if (sender == AllTracking) foreach (var x in _tabs) if (x.View?.CoreWebView2 is { } c) ApplyProfile(x, c);
+        UpdateCosmetics();
         t.View?.CoreWebView2?.Reload();
         FillShield(t);
         UpdateShield();

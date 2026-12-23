@@ -51,6 +51,7 @@ public partial class MainWindow
                 if (Updates.Found is { } r) Check($"the installer comes down whole and its SHA-256 matches ({r.File}, {r.Size})", await Updates.DownloadAsync(r, _ => { }) is { } file && new FileInfo(file).Length == r.Size);
                 Note("DONE"); return;
             }
+            if (only?.StartsWith("youtube") == true) { await YouTubeCheck(only.Length > 8 ? only[8..] : "", Check, Note); Note("DONE"); return; }
             if (only?.StartsWith("cookies") == true) { await CookieCheck(only.Length > 8 ? only[8..] : "", Check, Note); Note("DONE"); return; }
             if (only == "fixes2") { await FixesCheck2(page, Check); Note("DONE"); return; }
             if (only?.StartsWith("parts") == true) { Activate(page); await LookPartsCheck(only, page, Check); Note("DONE"); return; }
