@@ -54,6 +54,7 @@ public partial class MainWindow
             if (only?.StartsWith("youtube") == true) { await YouTubeCheck(only.Length > 8 ? only[8..] : "", Check, Note); Note("DONE"); return; }
             if (only?.StartsWith("cookies") == true) { await CookieCheck(only.Length > 8 ? only[8..] : "", Check, Note); Note("DONE"); return; }
             if (only == "fixes2") { await FixesCheck2(page, Check); Note("DONE"); return; }
+            if (only == "tabs") { await TabsCheck(page, Check); Note("DONE"); return; }
             if (only?.StartsWith("parts") == true) { Activate(page); await LookPartsCheck(only, page, Check); Note("DONE"); return; }
 
             foreach (var id in Look.All.Select(x => x.Id).Where(x => only == null || only == x))

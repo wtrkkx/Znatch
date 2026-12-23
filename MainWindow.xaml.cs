@@ -36,6 +36,7 @@ public partial class MainWindow : Window
 
     readonly ObservableCollection<Tab> _tabs = [];
     readonly Stack<SavedTab> _closed = new();
+    readonly List<Tab> _visited = []; // the tabs you were on, the latest last: closing one goes back to the one before
     readonly DispatcherTimer _sleeper = new() { Interval = TimeSpan.FromSeconds(10) };
     Task<CoreWebView2Environment>? _env;
     Tab? _active;       // gets page commands and keyboard focus
@@ -273,6 +274,8 @@ public partial class MainWindow : Window
         if (t.Group is { Collapsed: true } fg) fg.Collapsed = false;
         if (!_panes.Contains(t)) { _panes.Clear(); _panes.Add(t); } // a tab not on screen replaces the split
         _active = t;
+        _visited.Remove(t);
+        _visited.Add(t);
         t.LastActive = DateTime.Now;
         if (!_editing) Address.Text = t.Url;
         Title = t.Title.Length > 0 ? $"{t.Title} — Znatch" : "Znatch";
@@ -377,7 +380,7 @@ public partial class MainWindow : Window
         catch (Exception) when (t.View != wv) { return; } // tab closed meanwhile
         if (t.View != wv) return;
         core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Dispatcher.InvokeAsync(() => EngineDied(wv, t.Tor)); };
-        core.ContentLoading += (_, e) => t.ErrorPage = e.IsErrorPage;
+        core.ContentLoading += (_, e) => { t.ErrorPage = e.IsErrorPage; if (core.Source != "about:blank") t.HadPage = true; };
         Cookies.Attach(core, t.Private);
         core.PermissionRequested += (_, e) => OnPermission(t, e);
         RegisterDark(t, core);
@@ -388,6 +391,7 @@ public partial class MainWindow : Window
             if (Kiosk) { e.Cancel = true; return; } // a kiosk downloads nothing
             if (IsLocker(t) && Lockers.Risky(e.ResultFilePath)) { AskRiskyDownload(t, e); return; }
             RecordDownload(e); AddDownload(e, t);
+            CloseIfOnlyDownload(t);
         };
 
         core.DocumentTitleChanged += (_, _) =>
@@ -617,12 +621,13 @@ public partial class MainWindow : Window
         var order = Ordered();
         int i = order.IndexOf(t);
         // a pinned tab comes back at its pinned address, as after a restart; the assistant's own tabs aren't yours to reopen
-        if (!t.Private && !t.IsStart && !t.Hidden)
+        if (!t.Private && !t.IsStart && !t.Hidden && !t.OnlyDownload)
             _closed.Push(new SavedTab(t.Pinned && t.PinUrl is { Length: > 0 } pin ? pin : t.Url, t.Title, t.Pinned, t.Space));
         if (t == _active) LeavePageFullscreen();
         // the state changes now (next tab active at once, a second Ctrl+W hits the next tab);
         // only the row stays a moment to play its wind-up and fold away
         t.Closing = true;
+        _visited.Remove(t);
         var icon = t.Icon;
         if (Downloading(t)) KeepForDownload(t); else Unload(t);
         t.Icon = icon; // keep the favicon on screen while it folds away
@@ -647,8 +652,17 @@ public partial class MainWindow : Window
         _active = null;
         _panes.Clear();
         var rest = Ordered();
-        if (rest.Count > 0) Activate(rest[Math.Clamp(i, 0, rest.Count - 1)]);
+        if (_visited.LastOrDefault(rest.Contains) is { } back) Activate(back); // the one you were on before
+        else if (rest.Count > 0) Activate(rest[Math.Clamp(i, 0, rest.Count - 1)]); // none yet (just started): the neighbour
         else { Title = "Znatch"; OpenStart(); } // never an empty window: the start screen comes back
+    }
+
+    // a link straight to a file (an installer) opened a tab with nothing to show: it goes, the download stays (KeepForDownload)
+    void CloseIfOnlyDownload(Tab t)
+    {
+        if (t.HadPage || t.Pinned || t.Hidden || _agentRuns.ContainsKey(t)) return;
+        t.OnlyDownload = true;
+        Dispatcher.InvokeAsync(() => Close(t)); // not from inside the engine's own event
     }
 
     void Reopen()
@@ -886,7 +900,7 @@ public partial class MainWindow : Window
                 "Programy i archiwa z takich stron to bardzo często wirusy albo adware, nawet gdy wyglądają jak to, po co przyszedłeś. " +
                 "Pobieraj tylko, jeśli ufasz źródłu, a archiwum z hasłem omijaj szerokim łukiem.\n\nPobrać mimo to?",
                 "Znatch: uwaga na ten plik", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
-            if (go) { RecordDownload(e); AddDownload(e, t); }
+            if (go) { RecordDownload(e); AddDownload(e, t); CloseIfOnlyDownload(t); }
             else { e.Cancel = true; RiskyStopped = name; ShowToast("\uE7BA", $"Nie pobrano {name}"); }
             deferral.Complete();
         });

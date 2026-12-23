@@ -93,6 +93,8 @@ public sealed class Tab : INotifyPropertyChanged
     public (CoreWebView2NewWindowRequestedEventArgs Req, CoreWebView2Deferral Deferral)? Pending { get; set; }
 
     public bool ErrorPage { get; set; } // what it shows is the engine's error page (wrong address, no network): no history entry
+    public bool HadPage { get; set; } // some page has loaded in it: a download doesn't close it
+    public bool OnlyDownload { get; set; } // opened just for a file: closes by itself, Ctrl+Shift+T doesn't bring it back
     public string NavHost { get; set; } = ""; // host of the top-level navigation in progress
     public string? Mask { get; set; } // the browser this tab's engine says it is (BrowserMask), null = Znatch itself
     public DateTime LockerAt { get; set; } // last on a link locker ("complete tasks"): stricter rules for a while (Lockers)

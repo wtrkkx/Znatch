@@ -45,7 +45,7 @@ dotnet run
 
 Okno instalatora to osobny mały program w `installer/ui`, a pliki i skróty układa pod spodem Inno Setup (`installer/Znatch.iss`). Z `ZNATCH_INSTALLER_TEST=1` powstaje instalator „ZnatchTest”, który nie rusza prawdziwego Znatch.
 
-Testy uruchamia wersja Debug: pełny `Znatch.exe --smoke`, szybkie `Znatch.exe --smoke-looks a` (także `classic`, `c`, `switch`, `fixes`, `fixes2`, `cookies`, `youtube`). Ustaw wcześniej `ZNATCH_DATA` na pusty folder, żeby test nie działał na Twoich danych.
+Testy uruchamia wersja Debug: pełny `Znatch.exe --smoke`, szybkie `Znatch.exe --smoke-looks a` (także `classic`, `c`, `switch`, `fixes`, `fixes2`, `tabs`, `cookies`, `youtube`). Ustaw wcześniej `ZNATCH_DATA` na pusty folder, żeby test nie działał na Twoich danych.
 
 ## Cudze części
 
