@@ -8,7 +8,7 @@ Mała, szybka i cicha przeglądarka na Windows. Strony wyświetla silnik Chromiu
 
 Najnowszy instalator jest w [Releases](https://github.com/wtrkkx/Znatch/releases/latest): `Znatch-Setup-X.Y.Z.exe`. Nie wymaga uprawnień administratora.
 
-![Instalator Znatch: logo Z rysuje się w miarę instalowania](docs/instalator.png)
+![Instalator Znatch: biała linia spycha reklamy ze strony w miarę instalowania](docs/instalator.png)
 
 Potrzebny jest Windows 11 albo Windows 10 w wersji 2004 lub nowszej (64-bit) z Microsoft Edge WebView2 Runtime. Windows 11 ma go od razu, a na starszym Windows 10 instalator podpowie, skąd go wziąć.
 

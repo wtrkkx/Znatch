@@ -23,6 +23,9 @@ static class Engine
     public static bool HasPayload => Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("payload");
     public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Znatch");
 
+    // where Znatch.iss puts a new install
+    public static string NewDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name);
+
     static Version Trim(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 
     public sealed class Install

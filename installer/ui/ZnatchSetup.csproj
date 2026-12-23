@@ -23,6 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="obraz\scena.jpg" LogicalName="scena" />
     <EmbeddedResource Include="$(Payload)" LogicalName="payload" Condition="'$(Payload)' != ''" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
