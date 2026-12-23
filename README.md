@@ -10,9 +10,9 @@ Najnowszy instalator jest w [Releases](https://github.com/wtrkkx/Znatch/releases
 
 ![Instalator Znatch: logo Z rysuje się w miarę instalowania](docs/instalator.png)
 
-Potrzebny jest Windows 10 lub 11 (64-bit) z Microsoft Edge WebView2 Runtime. Windows 11 ma go od razu, a na starszym Windows 10 instalator podpowie, skąd go wziąć.
+Potrzebny jest Windows 11 albo Windows 10 w wersji 2004 lub nowszej (64-bit) z Microsoft Edge WebView2 Runtime. Windows 11 ma go od razu, a na starszym Windows 10 instalator podpowie, skąd go wziąć.
 
-Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może pokazać ostrzeżenie. Sumę SHA-256 każdego pliku podaje GitHub na stronie wydania.
+Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen albo antywirus może pokazać ostrzeżenie. Sumę SHA-256 każdego pliku podaje GitHub na stronie wydania.
 
 Zainstalowany Znatch raz dziennie pyta GitHuba o numer najnowszej wersji i pokazuje kropkę przy ustawieniach, gdy jest nowsza. Pobiera i instaluje ją dopiero, gdy klikniesz „Zainstaluj” w Ustawienia → Wygląd → Aktualizacje. Sprawdzanie można tam wyłączyć.
 
