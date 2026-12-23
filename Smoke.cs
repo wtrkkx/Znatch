@@ -438,16 +438,17 @@ public partial class MainWindow
             await Until(() => _askOverlay?.Core?.Source.Contains("overlay") == true, 10000);
             await Task.Delay(700);
             var card = _askOverlay;
-            var win = WindowRect.Of(this);
+            Rect Pages() { var m = PresentationSource.FromVisual(Host)!.CompositionTarget.TransformFromDevice; return new Rect(m.Transform(Host.PointToScreen(new Point())), m.Transform(Host.PointToScreen(new Point(Host.ActualWidth, Host.ActualHeight)))); }
+            var win = Pages();
             Check($"the answer card opens in the lower-right corner with its glow",
-                  card != null && card.IsVisible && card.GlowWindow.IsVisible && Math.Abs(card.Left + card.Width - (win.Right - 22)) < 3
-                  && Math.Abs(card.Top + card.Height - (win.Bottom - 22)) < 3);
+                  card != null && card.IsVisible && card.GlowWindow.IsVisible && Math.Abs(card.Left + card.Width - (win.Right - AskOverlay.Gap)) < 3
+                  && Math.Abs(card.Top + card.Height - (win.Bottom - AskOverlay.Gap)) < 3);
             if (card != null) { ShotOf(card, "ui-ask-card.png"); ShotOf(card.GlowWindow, "ui-ask-glow.png"); }
             if (card != null && WindowState == WindowState.Normal)
             {
                 Top += 40; await Task.Delay(400);
-                var moved = WindowRect.Of(this);
-                Check($"the card follows the browser when it moves", Math.Abs(card.Top + card.Height - (moved.Bottom - 22)) < 3
+                var moved = Pages();
+                Check($"the card follows the browser when it moves", Math.Abs(card.Top + card.Height - (moved.Bottom - AskOverlay.Gap)) < 3
                       && Math.Abs(card.GlowWindow.Top - (card.Top - 30)) < 2);
                 Top -= 40; await Task.Delay(300);
             }
@@ -832,7 +833,7 @@ public partial class MainWindow
             Check($"chat links show their name, not the address ({string.Join(" | ", links.Select(LinkText))})",
                   links.Count == 2 && LinkText(links[0]) == "xd" && LinkText(links[1]).StartsWith("github.com/anthropics") && urls.Count == 2);
             var tableDoc = Znatch.Agents.ChatRender.Document("## MX Master 4 vs 3S\nKrótko: różnią się haptyką.\nI ceną.\n\nDrugi akapit.\n\n| | MX Master 3S | MX Master 4 |\n|---|---|---|\n| Sensor | 8000 DPI | 8000 DPI |\n| Haptyka | nie | **tak** |\n\n- jeden\n  ciąg dalszy\n- dwa", false, out _);
-            var grid = tableDoc.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Select(b => (b.Child as Border)?.Child as Grid).FirstOrDefault(g => g != null);
+            var grid = tableDoc.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Select(b => ((b.Child as Border)?.Child as ScrollViewer)?.Content as Grid).FirstOrDefault(g => g != null);
             var paras = tableDoc.Blocks.OfType<System.Windows.Documents.Paragraph>().ToList();
             Check($"a Markdown table is a real table ({grid?.ColumnDefinitions.Count} columns, {grid?.RowDefinitions.Count} rows)", grid is { ColumnDefinitions.Count: 3, RowDefinitions.Count: 3 });
             Check($"lines one after another make one paragraph, an empty line starts the next ({paras.Count} paragraphs)",
@@ -845,7 +846,7 @@ public partial class MainWindow
             var edgeText = new System.Windows.Documents.TextRange(edge.ContentStart, edge.ContentEnd).Text;
             Check($"edge cases: C# heading, nested numbering, prose with a pipe, one-line code, links with (), *.jpg, ***bold italic*** ({string.Join(",", edgeUrls)})",
                   edgeText.Contains("Wprowadzenie do C#") && top.ListItems.Count == 2 && top.ListItems.FirstListItem.Blocks.OfType<System.Windows.Documents.List>().Single().ListItems.Count == 2
-                  && !edge.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Any(b => (b.Child as Border)?.Child is Grid) && edgeText.Contains("Dalej tekst.")
+                  && !edge.Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Any(b => (b.Child as Border)?.Child is ScrollViewer) && edgeText.Contains("Dalej tekst.")
                   && edgeUrls.SequenceEqual(["https://en.wikipedia.org/wiki/Foo_(bar)"]) && edgeText.Contains("*.jpg oraz *.png") && !edgeText.Contains("***"));
             var ogCard = await Znatch.Agents.LinkPreview.Get("https://example.com/");
             Check($"a link gets a Discord-style card ({ogCard?.Title})", ogCard?.Title == "Example Domain");

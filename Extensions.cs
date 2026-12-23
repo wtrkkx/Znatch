@@ -111,6 +111,11 @@ public static partial class Extensions
         foreach (var key in new[] { "permissions", "host_permissions", "optional_host_permissions" })
             if (m.TryGetProperty(key, out var arr) && arr.ValueKind == JsonValueKind.Array)
                 perms.AddRange(arr.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!));
+        // scripts it puts on pages by itself: the same access, said in another place
+        if (m.TryGetProperty("content_scripts", out var scripts) && scripts.ValueKind == JsonValueKind.Array)
+            foreach (var cs in scripts.EnumerateArray())
+                if (cs.ValueKind == JsonValueKind.Object && cs.TryGetProperty("matches", out var where) && where.ValueKind == JsonValueKind.Array)
+                    perms.AddRange(where.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!));
         string? icon = null;
         if (m.TryGetProperty("icons", out var icons) && icons.ValueKind == JsonValueKind.Object)
             icon = icons.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String)
@@ -160,6 +165,9 @@ public static partial class Extensions
                 case "bookmarks": Say("czytać i zmieniać zakładki"); break;
                 case "webRequest" or "declarativeNetRequest" or "declarativeNetRequestWithHostAccess": Say("blokować lub zmieniać ruch sieciowy"); break;
                 case "scripting": Say("uruchamiać skrypty na stronach"); break;
+                case "debugger": Say("podglądać i sterować każdą stroną"); break;
+                case "proxy": Say("kierować Twoje połączenia przez inny serwer"); break;
+                case "management": Say("włączać i wyłączać inne rozszerzenia"); break;
                 case "nativeMessaging": Say("łączyć się z programami na komputerze"); break;
             }
         }
@@ -174,6 +182,10 @@ public static partial class Extensions
         Debug.Assert(StoreId("https://chromewebstore.google.com/category/extensions") == null);
         var crx3 = new byte[] { (byte)'C', (byte)'r', (byte)'2', (byte)'4', 3, 0, 0, 0, 2, 0, 0, 0, 9, 9, (byte)'P', (byte)'K' };
         Debug.Assert(ZipStart(crx3) == 14, "zip starts after the crx3 header");
+        var dir = Directory.CreateTempSubdirectory("znatch-ext").FullName;
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), """{"name":"x","version":"1","content_scripts":[{"matches":["<all_urls>"],"js":["a.js"]}]}""");
+        Debug.Assert(Explain(Read(dir).Permissions).Count == 1 && Explain(["debugger", "proxy"]).Count == 2, "an extension that only injects scripts still says it reads every page");
+        Directory.Delete(dir, true);
         Debug.Assert(Explain(["<all_urls>", "storage", "tabs"]).Count == 2, "storage needs no warning");
     }
 }

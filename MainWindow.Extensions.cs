@@ -176,27 +176,47 @@ public partial class MainWindow
     // after your yes: the older copy from the same file goes, the new one takes its folder and is installed
     internal async Task<bool> AddFromFile(string staging, string folder, ExtInfo info)
     {
+        var kept = folder + ".old"; // the version that works, until the new one does
+        string? hadId = null;
         try
         {
+            TryDelete(kept);
             var have = await WithMainProfile(p => p.GetBrowserExtensionsAsync()) ?? [];
             foreach (var old in have.Where(x => S.ExtensionFolders.TryGetValue(x.Id, out var f) && f == folder))
             {
                 await old.RemoveAsync();
                 S.ExtensionFolders.Remove(old.Id);
+                hadId = old.Id;
             }
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            if (Directory.Exists(folder)) Directory.Move(folder, kept);
             Directory.Move(staging, folder);
             var ext = await WithMainProfile(p => p.AddBrowserExtensionAsync(folder)) ?? throw new InvalidOperationException("brak profilu");
             S.ExtensionFolders[ext.Id] = folder;
             S.Save();
+            TryDelete(kept);
             return true;
         }
         catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             TryDelete(staging);
+            await PutBack(kept, folder, hadId);
             ShowStoreBar("Znatch nie może uruchomić tego rozszerzenia", ex.Message, ("Zamknij", HideStoreBar));
             return false;
         }
+    }
+
+    // the new version didn't start: the one you had comes back
+    async Task PutBack(string kept, string folder, string? hadId)
+    {
+        if (!Directory.Exists(kept)) return;
+        try
+        {
+            TryDelete(folder);
+            Directory.Move(kept, folder);
+            if (hadId != null && await WithMainProfile(p => p.AddBrowserExtensionAsync(folder)) is { } back) S.ExtensionFolders[back.Id] = folder;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) { }
+        S.Save();
     }
 
     // znatch://extensions typed in the address bar: the card, not a page

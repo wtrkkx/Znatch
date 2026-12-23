@@ -47,6 +47,7 @@ public sealed class PeekWindow : FloatingCard
     readonly Func<KeyEventArgs, bool> _browserKey;
     readonly string? _profile;
     readonly Task<CoreWebView2Environment> _env;
+    readonly string _url;
 
     // profile: the browser profile of the page the link came from (a "fresh" space has its own)
     public PeekWindow(Window owner, string url, Task<CoreWebView2Environment> env, Action<string> openInTab, Func<KeyEventArgs, bool> browserKey, string? profile = null)
@@ -57,6 +58,7 @@ public sealed class PeekWindow : FloatingCard
         _browserKey = browserKey;
         _profile = profile;
         _env = env;
+        _url = url;
         SetHeader("Podgląd", url);
         AddAction("Otwórz w karcie", "Ctrl+Enter", KeepAsTab);
         PreviewKeyDown += (_, e) =>
@@ -109,9 +111,9 @@ public sealed class PeekWindow : FloatingCard
         View.Focus();
     }
 
-    void KeepAsTab()
+    internal void KeepAsTab()
     {
-        _openInTab(View.CoreWebView2?.Source ?? "");
+        _openInTab(View.CoreWebView2?.Source is { } at && at.StartsWith("http") ? at : _url); // still loading: the link itself
         CloseAnimated();
     }
 }

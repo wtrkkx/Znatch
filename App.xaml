@@ -37,13 +37,14 @@
         </Style>
         <Style x:Key="Pill" TargetType="Button">
             <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="12,7" />
             <Setter Property="FontWeight" Value="{DynamicResource WName}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource ZText}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="B" CornerRadius="{DynamicResource R9}" Padding="12,7" Background="{DynamicResource ZField}"
+                        <Border x:Name="B" CornerRadius="{DynamicResource R9}" Padding="{TemplateBinding Padding}" Background="{DynamicResource ZField}"
                                 BorderBrush="{DynamicResource ZEdge}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>

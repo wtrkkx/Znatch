@@ -12,6 +12,7 @@ public partial class MainWindow
 
     TabGroup NewGroup(Tab t)
     {
+        RemoveFromGroup(t); // out of the middle of its old group first: that one stays one run of tabs
         int n = GroupsHere().Count;
         var g = new TabGroup { Space = _space, Name = $"Grupa {n + 1}", Color = TabGroup.Colors[n % TabGroup.Colors.Length] };
         _groups.Add(g);

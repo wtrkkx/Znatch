@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace Znatch;
@@ -11,6 +11,9 @@ public static partial class Omnibox
 
     [GeneratedRegex(@"^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#].*)?$")]
     private static partial Regex Ip();
+
+    [GeneratedRegex(@"^localhost(?=$|[:/?#])", RegexOptions.IgnoreCase)]
+    private static partial Regex Localhost();
 
     [GeneratedRegex(@"^[a-z]:[\\/]", RegexOptions.IgnoreCase)]
     private static partial Regex DrivePath();
@@ -65,9 +68,10 @@ public static partial class Omnibox
             return Uri.TryCreate(s, UriKind.Absolute, out var file) ? file.AbsoluteUri : SearchFor(s, search);
         if (!s.Contains(' '))
         {
-            if (s.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) || Ip().IsMatch(s)) return "http://" + s;
+            if (Localhost().IsMatch(s) || Ip().IsMatch(s)) return "http://" + s;
             // a domain ends in a word (example.com); 3.14, 1.5kg or 2.0 are things to search for
             var host = s.Split('/', '?', '#', ':')[0];
+            if (host.Contains('@')) return SearchFor(s, search); // an e-mail address isn't a page
             if (s.Contains('.') && !s.EndsWith('.') && !s.StartsWith('.') && char.IsLetter(host.Split('.')[^1].FirstOrDefault()))
                 return "https://" + s;
         }
@@ -89,6 +93,10 @@ public static partial class Omnibox
         Is("localhost:3000", "http://localhost:3000");
         Is("192.168.1.1", "http://192.168.1.1");
         Is("10.0.0.2:8080/x", "http://10.0.0.2:8080/x");
+        Is("localhost", "http://localhost");
+        Is("localhosting", S + "localhosting");
+        Is("jan@example.com", S + "jan%40example.com");
+        Is("youtube.com/@kanal", "https://youtube.com/@kanal");
         Is("hello world", S + "hello%20world");
         Is("wpf", S + "wpf");
         Is("v1.", S + "v1.");

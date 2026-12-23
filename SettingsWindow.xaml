@@ -96,6 +96,23 @@
                                     <TextBlock x:Name="DefaultState" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
                                 </DockPanel>
                             </Border>
+                            <TextBlock Text="Aktualizacje" Style="{StaticResource Label}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button x:Name="UpdateBtn" DockPanel.Dock="Right" Content="Sprawdź" Style="{StaticResource Btn}" Click="OnUpdate" />
+                                        <Button DockPanel.Dock="Right" Content="GitHub" Style="{StaticResource Btn}" Click="OnGitHub" Margin="0,0,8,0"
+                                                ToolTip="Kod Znatcha i wszystkie wersje" />
+                                        <TextBlock x:Name="UpdateState" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
+                                    </DockPanel>
+                                    <CheckBox x:Name="UpdateBox" Style="{StaticResource Switch}" Click="OnChanged" Margin="0,8,0,0" AutomationProperties.Name="Sprawdzaj nowe wersje raz dziennie">
+                                        <StackPanel>
+                                            <TextBlock Text="Sprawdzaj nowe wersje raz dziennie" />
+                                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Text="Pyta tylko GitHuba o numer najnowszej wersji. Instaluje dopiero, gdy klikniesz." />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </StackPanel>
+                            </Border>
                             <TextBlock Text="Wygląd okna" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -129,7 +146,7 @@
                             </Border>
                             <TextBlock Text="Motyw" Style="{StaticResource Label}" />
                             <Border Style="{StaticResource Card}">
-                                <ListBox x:Name="Theme" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource ThemeTile}"
+                                <ListBox x:Name="Theme" IsSynchronizedWithCurrentItem="False" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource ThemeTile}"
                                          Background="Transparent" BorderThickness="0" SelectionChanged="OnChanged">
                                     <!-- grouped: ItemsPanel lays out the tiles inside each group, groups stack below each other -->
                                     <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>

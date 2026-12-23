@@ -44,7 +44,7 @@ public partial class MainWindow
     {
         if (((FrameworkElement)sender).DataContext is not SideMark m) return;
         // a new tab that is still empty takes the page; otherwise the bookmark opens in a new tab
-        if (_active is { IsStart: true } t) Go(t, m.Url); else Open(m.Url);
+        if (_active is { IsStart: true }) GoFromStart(m.Url); else Open(m.Url);
     }
 
     void OnMarkMenu(object sender, ContextMenuEventArgs e)

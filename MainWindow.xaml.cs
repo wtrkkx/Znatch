@@ -151,11 +151,38 @@ public partial class MainWindow : Window
         _sleeper.Start();
         ServeCli(); // Znatch.exe --cli …
         UpdateAgentButton();
+        StartUpdateTimer();
         StartScheduleTimer(); // only with the assistant on and something scheduled
         if (S.AdBlock || S.AntiTracking) _ = AdBlock.LoadAsync(); // the lists (~10 MB) only when something uses them
         // first start: the welcome screen, once (finishing or skipping marks it done)
         if (!S.Onboarded)
             Dispatcher.InvokeAsync(() => new WelcomeWindow(this, OnSettingsChanged).ShowDialog(), DispatcherPriority.ApplicationIdle);
+    }
+
+    // a newer Znatch on GitHub: a dot on the settings button, and one word about it
+    void StartUpdateTimer()
+    {
+        Updates.Changed += ShowUpdateDot;
+        Closed += (_, _) => Updates.Changed -= ShowUpdateDot;
+        if (!Updates.Installed || Kiosk) return;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) }; // not while Znatch is still starting
+        timer.Tick += async (_, _) =>
+        {
+            timer.Interval = TimeSpan.FromHours(1); // asks GitHub only when a day has passed
+            var before = Updates.Found;
+            await Updates.DailyAsync();
+            if (Updates.Found is { } r && before == null) ShowToast("\uE896", $"Jest Znatch {r.Version} · Ustawienia → Wygląd → Aktualizacje");
+        };
+        timer.Start();
+    }
+
+    internal void ShowUpdateDot()
+    {
+        UpdateTips();
+        if (Updates.Found == null) { SettingsBtn.Content = "\uE713"; return; }
+        var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -2, -3, 0) };
+        dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "ZAccent");
+        SettingsBtn.Content = new Grid { Children = { new TextBlock { Text = "\uE713" }, dot } };
     }
 
     // web addresses and page files Znatch was started with (as the default browser, or from the command line)
@@ -200,8 +227,8 @@ public partial class MainWindow : Window
         // the sleeper saves every 10 s: only write when something changed
         var json = JsonSerializer.Serialize(session);
         if (json == _savedSession) return;
-        _savedSession = json;
         Store.Save("session.json", session);
+        _savedSession = json;
     }
 
     // ---------- tabs ----------
@@ -238,6 +265,7 @@ public partial class MainWindow : Window
     {
         if (t == null) return;
         if (_active != null) _active.LastActive = DateTime.Now;
+        if (_active != t) LeavePageFullscreen();
         HideAsk();
         if (t.Group is { Collapsed: true } fg) fg.Collapsed = false;
         if (!_panes.Contains(t)) { _panes.Clear(); _panes.Add(t); } // a tab not on screen replaces the split
@@ -333,11 +361,20 @@ public partial class MainWindow : Window
         core.Settings.IsGeneralAutofillEnabled = !t.Private;
         if (Kiosk) { core.Settings.AreDevToolsEnabled = false; core.Settings.AreBrowserAcceleratorKeysEnabled = false; } // no F12, Ctrl+P…
         ApplyProfile(t, core);
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Peek); // Shift+click a link → preview
-        if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
-        if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
-        if (!t.Tor) await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserMask.OprScript);
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(Lockers.ClipScript); // fake captchas can't fill the clipboard
+        try
+        {
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Peek); // Shift+click a link → preview
+            if (S.AntiTracking) await core.AddScriptToExecuteOnDocumentCreatedAsync(Privacy.GpcScript); // "do not sell or share"
+            if (!t.Tor && S.AskBubble) await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Selection); // "Zapytaj …" over selected text
+            if (!t.Tor) await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserMask.OprScript);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(Lockers.ClipScript); // fake captchas can't fill the clipboard
+            // a new engine knows no mask yet: set it now, so a woken page's first load isn't cancelled to switch it
+            if (t.Pending == null && MaskFor(t, t.Url) is { } mask) { await BrowserMask.Apply(core, mask); t.Mask = mask; }
+        }
+        catch (Exception) when (t.View != wv) { return; } // tab closed meanwhile
+        if (t.View != wv) return;
+        core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Dispatcher.InvokeAsync(() => EngineDied(wv, t.Tor)); };
+        core.ContentLoading += (_, e) => t.ErrorPage = e.IsErrorPage;
         core.PermissionRequested += (_, e) => OnPermission(t, e);
         RegisterDark(t, core);
         UpdateCosmetic(t, core);
@@ -346,13 +383,13 @@ public partial class MainWindow : Window
         {
             if (Kiosk) { e.Cancel = true; return; } // a kiosk downloads nothing
             if (IsLocker(t) && Lockers.Risky(e.ResultFilePath)) { AskRiskyDownload(t, e); return; }
-            RecordDownload(e); AddDownload(e);
+            RecordDownload(e); AddDownload(e, t);
         };
 
         core.DocumentTitleChanged += (_, _) =>
         {
             t.Title = core.DocumentTitle.Length > 0 ? core.DocumentTitle : t.Host;
-            if (!t.Private) History.Add(core.Source, t.Title, visit: false);
+            if (!t.Private && !t.ErrorPage) History.Add(core.Source, t.Title, visit: false);
             if (t == _active) Title = $"{t.Title} — Znatch";
         };
         core.SourceChanged += (_, _) =>
@@ -398,7 +435,7 @@ public partial class MainWindow : Window
                 return;
             }
             // "always open this site in that space": the page goes there (an empty tab goes with it)
-            if (!e.IsRedirected && !t.Private && !t.Rewake && e.NavigationKind == CoreWebView2NavigationKind.NewDocument
+            if (!e.IsRedirected && !t.Private && !t.Hidden && !t.Rewake && e.NavigationKind == CoreWebView2NavigationKind.NewDocument
                 && RuleSpace(S.SpaceRules, e.Uri) is { } rs && rs != t.Space && SpaceById(rs) != null)
             {
                 e.Cancel = true;
@@ -532,7 +569,7 @@ public partial class MainWindow : Window
             await c.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia",
                 JsonSerializer.Serialize(new { features = new[] { new { name = "prefers-color-scheme", value } } }));
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // page closed meanwhile
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException) { } // page closed meanwhile
     }
 
     // light themes: multiply-style so white icon backgrounds melt into the tab
@@ -575,18 +612,22 @@ public partial class MainWindow : Window
         if (t == null || t.Closing || !_tabs.Contains(t)) return;
         var order = Ordered();
         int i = order.IndexOf(t);
-        if (!t.Private && !t.IsStart) _closed.Push(new SavedTab(t.Url, t.Title, t.Pinned));
+        // a pinned tab comes back at its pinned address, as after a restart; the assistant's own tabs aren't yours to reopen
+        if (!t.Private && !t.IsStart && !t.Hidden)
+            _closed.Push(new SavedTab(t.Pinned && t.PinUrl is { Length: > 0 } pin ? pin : t.Url, t.Title, t.Pinned, t.Space));
+        if (t == _active) LeavePageFullscreen();
         // the state changes now (next tab active at once, a second Ctrl+W hits the next tab);
         // only the row stays a moment to play its wind-up and fold away
         t.Closing = true;
         var icon = t.Icon;
-        Unload(t);
+        if (Downloading(t)) KeepForDownload(t); else Unload(t);
         t.Icon = icon; // keep the favicon on screen while it folds away
         t.Loading = false;
         var removal = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(260) };
         removal.Tick += (_, _) => { removal.Stop(); _tabs.Remove(t); t.Group = null; DropEmptyGroups(); };
         removal.Start();
         if (t.Pending is { } p) { p.Req.Handled = true; p.Deferral.Complete(); t.Pending = null; }
+        if (t.Private && !_tabs.Any(x => x.Private && !x.Closing)) { _privAdsOff.Clear(); _privTrackingOff.Clear(); } // as the shield card says
         if (t.Tor && !_tabs.Any(x => x != t && x.Tor && !x.Closing)) _torEnv = null; // the Tor engine goes with its last tab
 
         int pane = _panes.IndexOf(t);
@@ -609,15 +650,31 @@ public partial class MainWindow : Window
     void Reopen()
     {
         if (!_closed.TryPop(out var c)) { ShowToast("", "Brak zamkniętych kart", shake: true); return; }
+        GoToSpace(c.Space); // back where it was, with that space's logins (a removed space: here)
         var t = Open(c.Url);
         t.Title = c.Title;
         t.Pinned = c.Pinned;
     }
 
+    // you leave a page that fills the screen (a video): the window comes back with its tabs and buttons
+    void LeavePageFullscreen()
+    {
+        if (!_full || _userFull) return;
+        Run("document.fullscreenElement && document.exitFullscreen()");
+        SetFullscreen(false);
+    }
+
+    // you picked another tab: a half-typed address doesn't come along
+    void SwitchTo(Tab t)
+    {
+        if (_editing) EndInput();
+        Activate(t);
+    }
+
     // a background tab gives its WebView back; address and scroll stay, it loads again when you come back
     void Release(Tab t)
     {
-        if (t.View == null || t.IsShown || t.Loading) return;
+        if (t.View == null || t.IsShown || t.Loading || Downloading(t)) return; // a download ends with its page
         t.RestoreScroll = t.ScrollY > 0 || t.ScrollX > 0;
         t.Rewake = true; // its reload is no new visit
         Unload(t);
@@ -640,15 +697,36 @@ public partial class MainWindow : Window
         if (t.View is not { } v) return;
         t.View = null;
         t.Suspended = false; // the favicon stays: a sleeping tab still shows its site
+        t.CosmeticScript = t.DarkScript = t.Mask = null; // they lived in that engine page; the next one starts without them
         Host.Children.Remove(v);
         v.Dispose();
+    }
+
+    // the engine's main process is gone (a crash, or ended in Task Manager): every page it ran is dead, and asking
+    // a dead page anything throws. The pages on screen load again in a new engine, the others when you open them.
+    void EngineDied(WebView2 dead, bool tor)
+    {
+        // another page of the same engine has reported it already
+        if (!_tabs.Any(x => x.View == dead) && !_panelViews.Values.Any(p => p.View == dead)) return;
+        if (tor) _torEnv = null; else _env = null;
+        foreach (var t in _tabs.Where(x => x.Tor == tor && x.View != null).ToList())
+        {
+            t.Loading = false;
+            t.RestoreScroll = t.ScrollY > 0 || t.ScrollX > 0;
+            t.Rewake = true;
+            Unload(t);
+        }
+        if (!tor) { if (_openPanel != null) ClosePanel(); foreach (var name in _panelViews.Keys.ToList()) DropPanel(name); }
+        if (_full && !_userFull) SetFullscreen(false);
+        ShowToast("\uE7BA", "Silnik stron przestał działać: wczytuję karty od nowa");
+        _ = Refresh();
     }
 
     async void OnSleeperTick(object? sender, EventArgs e)
     {
         // tabs that may sleep: in the background, not playing sound, not marked "keep awake"
         var sleepy = _tabs.Where(t => !t.IsShown && !t.Closing && !t.Loading && t.View?.CoreWebView2 is { } c && !c.IsDocumentPlayingAudio
-                                      && !S.AwakeHosts.Contains(t.Host)).OrderByDescending(t => t.LastActive).ToList();
+                                      && !S.AwakeHosts.Contains(t.Host) && !Downloading(t)).OrderByDescending(t => t.LastActive).ToList();
         for (int i = 0; i < sleepy.Count; i++)
         {
             var t = sleepy[i];
@@ -662,8 +740,9 @@ public partial class MainWindow : Window
             }
         }
         foreach (var t in _panes) RememberScroll(t); // the session keeps scroll at most one tick old
-        SaveSession(); // also survive crashes, not just clean exits
-        History.Flush();
+        // also survive crashes, not just clean exits. A full disk or a file held by another program: tried again next time
+        try { SaveSession(); History.Flush(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         SleepPanels();
     }
 
@@ -672,7 +751,7 @@ public partial class MainWindow : Window
         var o = Ordered();
         if (o.Count == 0) return;
         int i = _active == null ? 0 : o.IndexOf(_active);
-        Activate(o[(i + step + o.Count) % o.Count]);
+        SwitchTo(o[(i + step + o.Count) % o.Count]);
     }
 
     // Alt+1…9 count only the ordinary tabs: pinned ones are always in view, they don't take up numbers
@@ -681,7 +760,7 @@ public partial class MainWindow : Window
     void Nth(int i)
     {
         var o = Numbered();
-        if (o.Count > 0) Activate(i == 8 ? o[^1] : o[Math.Min(i, o.Count - 1)]); // Alt+9 = last tab
+        if (o.Count > 0) SwitchTo(i == 8 ? o[^1] : o[Math.Min(i, o.Count - 1)]); // Alt+9 = last tab
     }
 
     void ToggleSplit()
@@ -803,7 +882,7 @@ public partial class MainWindow : Window
                 "Programy i archiwa z takich stron to bardzo często wirusy albo adware, nawet gdy wyglądają jak to, po co przyszedłeś. " +
                 "Pobieraj tylko, jeśli ufasz źródłu, a archiwum z hasłem omijaj szerokim łukiem.\n\nPobrać mimo to?",
                 "Znatch: uwaga na ten plik", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
-            if (go) { RecordDownload(e); AddDownload(e); }
+            if (go) { RecordDownload(e); AddDownload(e, t); }
             else { e.Cancel = true; RiskyStopped = name; ShowToast("\uE7BA", $"Nie pobrano {name}"); }
             deferral.Complete();
         });
@@ -1056,14 +1135,15 @@ public partial class MainWindow : Window
 
     async void Run(string js)
     {
-        if (Core is { } c) await c.ExecuteScriptAsync(js);
+        try { if (Core is { } c) await c.ExecuteScriptAsync(js); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // tab closed meanwhile
     }
 
     async void Cdp(string method, object args)
     {
         if (Core is not { } c) return;
         try { await c.CallDevToolsProtocolMethodAsync(method, JsonSerializer.Serialize(args)); }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException) { }
     }
 
     // ---------- tab strip ----------
@@ -1199,7 +1279,8 @@ public partial class MainWindow : Window
         StripCard.Visibility = Vis(L.Cards && visible);
         StripCard.Margin = Strip.Margin;
         RailCard.Visibility = Vis(L.Cards && rail);
-        RailCard.Margin = Rail.Margin;
+        // the rail starts under the tabs; its card lies outside that layout and has to be told
+        RailCard.Margin = new Thickness(0, topGap + (topStrip ? L.TopStrip + Strip.Margin.Top : 0), gap, gap);
         if (_chrome != null) _chrome.CaptionHeight = topStrip ? L.TopStrip + Strip.Margin.Top : L.Band;
         PlaceCaption();
     }
@@ -1279,6 +1360,7 @@ public partial class MainWindow : Window
         FitAddress();
         FitStrip();
         Refloat();
+        if (WindowState == WindowState.Maximized) ApplyInset(); // a new resolution or monitor: the old trim would cut the window
     }
 
     // a Popup doesn't follow its window: the floating bar is re-sized and nudged into place
@@ -1412,7 +1494,7 @@ public partial class MainWindow : Window
     }
     void OnCloseWindow(object sender, RoutedEventArgs e) => Close();
 
-    static System.Drawing.Color CardColor() =>
+    internal static System.Drawing.Color CardColor() =>
         System.Drawing.Color.FromArgb(App.CardColor.R, App.CardColor.G, App.CardColor.B);
 
     void OnTabWheel(object sender, MouseWheelEventArgs e)
@@ -1425,7 +1507,7 @@ public partial class MainWindow : Window
     void OnTabClick(object sender, MouseButtonEventArgs e)
     {
         if (EndTabDrag(sender, e)) { e.Handled = true; return; } // the press was a drag onto the page
-        if (((FrameworkElement)sender).DataContext is Tab { Closing: false } t) Activate(t);
+        if (((FrameworkElement)sender).DataContext is Tab { Closing: false } t) SwitchTo(t);
     }
 
     // masked edge only where needed: a title that overflows fades out; others keep crisp ClearType text
@@ -1539,7 +1621,7 @@ public partial class MainWindow : Window
         LayoutBtn.ToolTip = S.TopTabs ? Tip("Karty po lewej", "layout")
             : (S.IconsOnly ? "Pokaż nazwy kart" : "Same loga") + $" · prawy klik: karty u góry ({Commands.KeyOf("layout")})";
         NewTabRow.ToolTip = Tip("Nowa karta", "new-tab");
-        SettingsBtn.ToolTip = Tip("Ustawienia", "settings");
+        SettingsBtn.ToolTip = Tip(Updates.Found is { } r ? $"Ustawienia · jest Znatch {r.Version}" : "Ustawienia", "settings");
         ExtBtn.ToolTip = "Rozszerzenia";
         PanelCloseBtn.ToolTip = Tip("Zamknij panel", "panel");
         Resources["CloseTip"] = Tip("Zamknij", "close");
@@ -1644,9 +1726,10 @@ public partial class MainWindow : Window
         var text = Address.Text;
         EndInput();
         if (pick?.Tab is { } tab) { Activate(tab); return; }
-        var url = pick?.Url ?? (mode == Mode.FindTab ? null : Omnibox.Resolve(text));
+        var url = pick?.Url ?? (mode == Mode.FindTab ? null : Omnibox.Resolve(text, TorPrefix));
         if (url == null || OpensInternal(url)) return;
         if (mode is Mode.NewTab or Mode.NewPrivate || _active == null) Open(url, mode == Mode.NewPrivate);
+        else if (_active.IsStart) GoFromStart(url); // the "Prywatnie" and "Przez Tor" switches count here too
         else { Go(_active, url); _active.View?.Focus(); }
     }
 
@@ -1798,9 +1881,12 @@ public partial class MainWindow : Window
     {
         string text = "";
         TryClipboard(() => text = Clipboard.GetText());
-        if (Omnibox.Resolve(text) is not { } url) { ShowToast("", "Schowek jest pusty", shake: true); return; }
-        if (_active == null) Open(url); else Go(_active, url);
+        if (Omnibox.Resolve(text, TorPrefix) is not { } url) { ShowToast("", "Schowek jest pusty", shake: true); return; }
+        if (_active == null) Open(url); else if (_active.IsStart) GoFromStart(url); else Go(_active, url);
     }
+
+    // a search in a Tor tab goes to DuckDuckGo's onion address, wherever it was typed; null = your search engine
+    string? TorPrefix => _active is { Tor: true } || _active is { IsStart: true } && _wantTor ? Settings.TorSearch : null;
 
     static bool TryClipboard(Action a)
     {

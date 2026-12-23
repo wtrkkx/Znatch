@@ -22,6 +22,7 @@ public partial class MainWindow
     // a new tab: no WebView until you go somewhere, the start screen shows meanwhile
     Tab OpenStart(bool priv = false, bool tor = false)
     {
+        if (_editing) EndInput(); // what you type next goes to the start screen's box, not into the old address
         var t = Open("", priv, tor);
         t.Title = tor ? "Nowa karta Tor" : priv ? "Nowa karta prywatna" : "Nowa karta";
         return t;
@@ -310,7 +311,7 @@ public partial class MainWindow
                 { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
         bool zntch = item.Def == ZntchPanel;
-        PanelReloadBtn.Visibility = PanelTabBtn.Visibility = zntch ? Visibility.Collapsed : Visibility.Visible; // a chat has no page to reload
+        PanelHead.Visibility = zntch ? Visibility.Collapsed : Visibility.Visible; // the chat has a header of its own (one, not two)
         if (_zntch != null && !zntch) _zntch.Visibility = Visibility.Collapsed;
         if (zntch) { ShowZntch(); return; }
 
@@ -332,6 +333,7 @@ public partial class MainWindow
         catch (Exception) when (!_panelViews.ContainsKey(item.Def.Name)) { return; } // dropped while loading
         KeepWindowOpen(wv); // a panel page that closes itself doesn't take Znatch with it
         var core = wv.CoreWebView2;
+        core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Dispatcher.InvokeAsync(() => EngineDied(wv, tor: false)); };
         core.Profile.PreferredColorScheme = App.Scheme;
         core.FaviconChanged += async (_, _) => { if (item.Def.Logo == null) item.Icon = await Favicon(core); };
         core.NewWindowRequested += (_, e) =>
@@ -354,19 +356,21 @@ public partial class MainWindow
     static void GoAndSend(CoreWebView2 core, string url, string prompt)
     {
         if (_sends.Remove(core, out var old)) core.NavigationCompleted -= old;
-        void Once(object? s, CoreWebView2NavigationCompletedEventArgs e)
+        var until = DateTime.Now.AddMinutes(10);
+        // signed out, the question waits for the page after signing in (a while, not forever), and only on the AI's own site
+        async void Once(object? s, CoreWebView2NavigationCompletedEventArgs e)
         {
-            if (!e.IsSuccess) return;
+            if (!e.IsSuccess || AskOverlay.Host(core.Source) != AskOverlay.Host(url)) return;
+            if (DateTime.Now < until && await Ai.SendAsync(core, prompt) is null or "no-editor") return;
             core.NavigationCompleted -= Once;
-            _sends.Remove(core);
-            _ = Ai.SendAsync(core, prompt);
+            if (_sends.GetValueOrDefault(core) == Once) _sends.Remove(core);
         }
         _sends[core] = Once;
         core.NavigationCompleted += Once;
         try { core.Navigate(url); } catch (ArgumentException) { }
     }
 
-    void ClosePanel()
+    internal void ClosePanel()
     {
         if (_openPanel != null) _openPanel.Active = false;
         var closing = _openPanel?.Def.Name;

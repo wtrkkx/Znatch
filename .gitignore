@@ -5,3 +5,5 @@ dist/
 *.user
 # local Claude Code settings
 .claude/settings.local.json
+# WPF build leftovers
+*_wpftmp.csproj

@@ -131,6 +131,8 @@ public sealed class Settings
     public bool AgentSeen { get; set; }
     // Chrome DevTools Protocol on 127.0.0.1 (random port) for Playwright / MCP; off by default
     public bool CdpEnabled { get; set; }
+    public bool UpdateCheck { get; set; } = true; // ask GitHub once a day for a newer Znatch (Updates.cs)
+    public DateTime UpdateCheckedAt { get; set; }
     public string LastVersion { get; set; } = ""; // the version that ran last: a new one makes a backup first
 
     // "Zapytaj …": how often each AI was opened (the most used one gets asked), and the bubble on selected text

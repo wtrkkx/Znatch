@@ -260,6 +260,10 @@ public partial class MainWindow
                 {
                     if (!await run.Ask($"Kliknąć „{(shown.Length > 0 ? shown : "przycisk formularza")}” na {tab.Host}? To może wysłać dane albo coś kupić lub usunąć."))
                         return Err("Użytkownik nie pozwolił.");
+                    // while you were reading the question the page could scroll or change: the yes was for this button only
+                    if (await ElementInfo(c, Int(input, "ref"), run) is not { } now || Str(now, "text") != text || Str(now, "href") != href || now.GetProperty("blocked").GetBoolean())
+                        return Err("Strona zmieniła się w czasie pytania; wywołaj read_page jeszcze raz.");
+                    e = now;
                 }
                 else if (HostOfUrl(href) is { Length: > 0 } h && !await AllowHost(run, h)) return Err("Użytkownik nie zgodził się na tę stronę.");
                 double x = e.GetProperty("x").GetDouble(), y = e.GetProperty("y").GetDouble();
@@ -280,6 +284,9 @@ public partial class MainWindow
                 var text = Str(input, "text").Replace("\r", " ").Replace("\n", " "); // a newline mustn't send the form unasked
                 bool submit = input.TryGetProperty("submit", out var sb) && sb.ValueKind == JsonValueKind.True;
                 if (submit && !await run.Ask($"Wpisać „{text}” i wysłać (Enter) na {tab.Host}?")) return Err("Użytkownik nie pozwolił wysłać.");
+                // the question took the focus and the page could change meanwhile: back to the same field, or not at all
+                if (submit && (await ElementInfo(c, Int(input, "ref"), run, focus: true) is not { } now || Str(now, "text") != Str(e, "text") || now.GetProperty("secret").GetBoolean()))
+                    return Err("Strona zmieniła się w czasie pytania; wywołaj read_page jeszcze raz.");
                 run.Blocked = null;
                 await c.CallDevToolsProtocolMethodAsync("Input.insertText", JsonSerializer.Serialize(new { text })).WaitAsync(run.Token);
                 if (submit)
@@ -389,13 +396,14 @@ public partial class MainWindow
                 var note = Str(input, "text");
                 // ...unless you just told it to remember something: then a new note goes in at once (replacing all still asks)
                 if (note.Trim().Length == 0) return Err("Pusta notatka.");
+                if (note.Length > 6000) return Err("Notatka za długa do pokazania użytkownikowi (maks. 6000 znaków).");
                 // one short note per request: a page read along the way can't slip in more without a question
                 bool shortNote = note.Length <= 300 && !note.Trim().Contains('\n');
                 bool told = !replace && !run.ToldNoteSaved && shortNote && Memory.UserAsked(run.UserText);
                 // from your own words alone (no page, MCP or sub-agent text in this chat), short notes go in without a question, up to 10 a request
                 bool quiet = !told && !replace && shortNote && FromYouAlone(run) && run.QuietNotes < 10;
                 var topic = Str(input, "topic");
-                if (!told && !quiet && !await run.Ask((replace ? "Zastąpić całą pamięć tym tekstem?\n\n" : $"Zapisać w pamięci{(topic.Length > 0 ? $" ({topic})" : "")}?\n\n") + (note.Length > 1500 ? note[..1500] + "…" : note)))
+                if (!told && !quiet && !await run.Ask((replace ? "Zastąpić całą pamięć tym tekstem?\n\n" : $"Zapisać w pamięci{(topic.Length > 0 ? $" ({topic})" : "")}?\n\n") + note))
                     return Err("Użytkownik nie pozwolił.");
                 if (replace) Memory.Write(note, append: false); else Memory.Add(note, topic);
                 if (told) run.ToldNoteSaved = true;
@@ -517,7 +525,7 @@ public partial class MainWindow
         BuildRail(); // ZntchAI is on the rail only while it's on
         if (S.AiEnabled) { StartScheduleTimer(); return; }
         // switched off while it works: it stops, and its chat goes away
-        if (_zntch != null || AgentStop.Visibility == Visibility.Visible) StopAgent();
+        if (_zntch != null || _jobRunning || AgentStop.Visibility == Visibility.Visible) StopAgent();
         if (_zntch != null) DropZntch();
     }
 
@@ -526,7 +534,7 @@ public partial class MainWindow
     internal static readonly PanelDef ZntchPanel = new("ZntchAI", "https://zntchai.invalid/", "Z", "AI");
     ZntchChat? _zntch;
 
-    static void StopAgent() { ZntchBrain.Stop(); Mcp.StopAll(); } // no MCP process outlives the assistant
+    static void StopAgent() { ZntchBrain.Stop(); ZntchBrain.StopJob(); Mcp.StopAll(); } // no MCP process outlives the assistant
 
     void ShowZntch()
     {

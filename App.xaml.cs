@@ -55,6 +55,25 @@ public partial class App : Application
         Current.Shutdown();
     }
 
+    static Mutex? _one; // held while this Znatch runs
+
+    // Started twice at once (three files opened together, an impatient second click): the pipe isn't there yet, so both
+    // would run on one profile and the later save would wipe the other's tabs and bookmarks. The first takes the lock,
+    // the next ones hand it their links as soon as it listens. false = handed over, this one can end.
+    static bool AloneOrSent()
+    {
+        try { _one = new Mutex(false, @"Local\" + Cli.Pipe); }
+        catch (UnauthorizedAccessException) { } // taken by a Znatch started as admin
+        for (int i = 0; i < 60; i++) // 15 s: longer than any start; then better a second window than none
+        {
+            try { if (_one?.WaitOne(0) == true) return true; }
+            catch (AbandonedMutexException) { return true; } // the last one crashed: it's ours
+            if (Cli.TrySend(Znatch.MainWindow.UrlArgs().ToList())) return false;
+            Thread.Sleep(250);
+        }
+        return true;
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // "Znatch.exe --cli …" talks to the running Znatch and ends; no window
@@ -69,6 +88,7 @@ public partial class App : Application
         // a restart: the previous Znatch first finishes writing its files
         if (Array.IndexOf(args, "--after") is var ai and > 0 && ai + 1 < args.Length && int.TryParse(args[ai + 1], out var pid))
             try { System.Diagnostics.Process.GetProcessById(pid).WaitForExit(15000); } catch (ArgumentException) { }
+        if (!args.Contains("--smoke") && !args.Contains("--kiosk") && !AloneOrSent()) Environment.Exit(0);
         Backup.ApplyPending(); // a copy chosen in Settings comes back before anything reads the files
         SetCurrentProcessExplicitAppUserModelID(AppId); // before any window: the taskbar takes the icon from our shortcut
         Omnibox.SelfCheck();
@@ -91,6 +111,7 @@ public partial class App : Application
         Commands.SelfCheck();
         Backup.SelfCheck();
         Cli.SelfCheck();
+        Updates.SelfCheck();
         Znatch.Agents.SubAgents.SelfCheck();
         // a hover or press animation that can't find its target must not close the browser with all its tabs:
         // log it and skip the animation. Every other error still surfaces.

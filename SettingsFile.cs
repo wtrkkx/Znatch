@@ -12,8 +12,15 @@ public static class SettingsFile
 
     static readonly HashSet<string> Local = [nameof(Settings.ExtensionFolders), nameof(Settings.Space), nameof(Settings.McpServers)];
 
-    public static void Export(string path) =>
-        File.WriteAllText(path, JsonSerializer.Serialize(new Pack(1, Settings.Current, [.. Bookmarks.All]), new JsonSerializerOptions { WriteIndented = true }));
+    public static void Export(string path) => File.WriteAllText(path, Text(Settings.Current, Bookmarks.All));
+
+    // connectors stay out: their address or command can hold a key ("?api_key=…", "--token …")
+    static string Text(Settings s, IEnumerable<Bookmark> marks)
+    {
+        var pack = JsonSerializer.SerializeToNode(new Pack(1, s, [.. marks]))!;
+        foreach (var name in Local) pack["Settings"]!.AsObject().Remove(name);
+        return pack.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
 
     // throws JsonException / IOException for a file that isn't a Znatch copy; nothing changes then
     public static void Import(string path)
@@ -43,6 +50,8 @@ public static class SettingsFile
         var b = new Settings { Theme = "czern", Space = "y" };
         Apply(a, b);
         Debug.Assert(b.Theme == "ocean" && b.Space == "y", "import takes the settings but keeps this computer's own");
+        a.McpServers.Add(new("x", Url: "https://x/?api_key=tajne"));
+        Debug.Assert(!Text(a, []).Contains("tajne") && Text(a, []).Contains("ocean"), "a connector's address (it can hold a key) isn't exported");
         a.Keys = null!;
         Apply(a, b);
         Debug.Assert(b.Keys != null, "a null in the file changes nothing");

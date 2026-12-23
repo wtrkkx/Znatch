@@ -54,7 +54,8 @@ public static class McpAuth
         {
             using var resp = await Http.PostAsync(t.TokenEndpoint, new FormUrlEncodedContent(form), ct);
             // refused (expired or revoked): the connector shows "Nie połączono" and asks to sign in again
-            if ((int)resp.StatusCode is >= 400 and < 500) { Secrets.Delete(McpClient.SecretKey(server)); return null; }
+            // (busy, "429", is not a refusal: the sign-in stays)
+            if ((int)resp.StatusCode is 400 or 401) { Secrets.Delete(McpClient.SecretKey(server)); return null; }
             if (!resp.IsSuccessStatusCode) return null;
             var fresh = Parse(await resp.Content.ReadAsStringAsync(ct), t with { Refresh = t.Refresh });
             if (!Secrets.Set(McpClient.SecretKey(server), JsonSerializer.Serialize(fresh))) return null;
@@ -68,7 +69,7 @@ public static class McpAuth
         var j = JsonDocument.Parse(json).RootElement;
         var access = j.GetProperty("access_token").GetString()!;
         var refresh = j.TryGetProperty("refresh_token", out var r) ? r.GetString() : basis.Refresh;
-        var expires = j.TryGetProperty("expires_in", out var e) && e.TryGetInt32(out var s) ? DateTime.UtcNow.AddSeconds(s) : DateTime.UtcNow.AddHours(1);
+        var expires = j.TryGetProperty("expires_in", out var e) && e.TryGetInt32(out var s) ? DateTime.UtcNow.AddSeconds(s) : DateTime.MaxValue; // no end given: used until the server says no (401)
         return basis with { Access = access, Refresh = refresh, Expires = expires };
     }
 

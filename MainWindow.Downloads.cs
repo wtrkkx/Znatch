@@ -27,9 +27,11 @@ public sealed class Dl : INotifyPropertyChanged
     public bool Running { get; private set; } = true;
     public bool Done { get; private set; }
 
-    public Dl(CoreWebView2DownloadOperation op)
+    internal Tab? Owner { get; }
+    public Dl(CoreWebView2DownloadOperation op, Tab? owner)
     {
         _op = op;
+        Owner = owner;
         Update();
         op.BytesReceivedChanged += (_, _) => Update();
         op.StateChanged += (_, _) => Update();
@@ -74,11 +76,30 @@ public partial class MainWindow
     Popup? _dlPop;
     StackPanel? _dlList;
 
-    void AddDownload(CoreWebView2DownloadStartingEventArgs e)
+    bool Downloading(Tab t) => _dls.Any(d => d.Owner == t && d.Running);
+
+    // you closed a tab that is still downloading: the download needs its page, so the page stays, hidden and silent, until it ends
+    void KeepForDownload(Tab t)
+    {
+        var v = t.View!;
+        t.View = null; // the tab itself is gone
+        v.Visibility = Visibility.Collapsed;
+        try { v.CoreWebView2.IsMuted = true; v.CoreWebView2.Navigate("about:blank"); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+        void Ended(object? s, PropertyChangedEventArgs e)
+        {
+            if (Downloading(t)) return;
+            foreach (var d in _dls.Where(d => d.Owner == t)) d.PropertyChanged -= Ended;
+            Dispatcher.InvokeAsync(() => { Host.Children.Remove(v); v.Dispose(); }); // not from inside its own event
+        }
+        foreach (var d in _dls.Where(d => d.Owner == t && d.Running)) d.PropertyChanged += Ended;
+    }
+
+    void AddDownload(CoreWebView2DownloadStartingEventArgs e, Tab? owner = null)
     {
         e.Handled = true; // no Edge flyout
-        _dls.Insert(0, new Dl(e.DownloadOperation));
-        if (_dls.Count > 30) _dls.RemoveAt(_dls.Count - 1);
+        _dls.Insert(0, new Dl(e.DownloadOperation, owner));
+        if (_dls.Count > 30 && _dls.LastOrDefault(d => !d.Running) is { } oldest) _dls.Remove(oldest);
         ShowDownloads(true);
     }
 
@@ -210,6 +231,7 @@ public partial class MainWindow
         {
             if (!d.Done || e.OriginalSource is DependencyObject o && FindParent<Button>(o) != null) return;
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(d.File) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { } // you said no to Windows' question
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { ShowToast("", "Nie ma już tego pliku", shake: true); }
         };
         return tile;

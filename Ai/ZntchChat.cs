@@ -18,7 +18,8 @@ public sealed class ZntchChat : Border, IAskSurface
 
     readonly MainWindow _main;
     readonly StackPanel _list = new() { Margin = new Thickness(14, 6, 14, 10) };
-    readonly TextBox _input = new() { AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 38, Padding = new Thickness(12, 9, 12, 9), TextWrapping = TextWrapping.Wrap, MaxHeight = 140, BorderThickness = new Thickness(0) };
+    readonly TextBox _input = new() { AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 38, Padding = new Thickness(4, 9, 8, 9), TextWrapping = TextWrapping.Wrap, MaxHeight = 140, BorderThickness = new Thickness(0) };
+    readonly TextBlock _hint = new() { Text = "Napisz wiadomość", Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false };
     readonly Button _stop, _send, _always;
     readonly Border _askCard, _about;
     readonly TextBlock _askText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) }, _aboutText = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -27,7 +28,7 @@ public sealed class ZntchChat : Border, IAskSurface
     readonly TextBlock _cost = new() { FontSize = 11, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center };
     readonly ZMark _mark = new() { Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
     FrameworkElement _logo = Face20(); // your picture for it, or the Z
-    readonly DockPanel _head = new() { Margin = new Thickness(14, 2, 8, 4) };
+    readonly DockPanel _head = new() { Margin = new Thickness(14, 0, 4, 0), Height = 40 }; // as tall as the other panels' header
     static FrameworkElement Face20() { var f = AgentFace.Make(20); f.Margin = new Thickness(0, 0, 8, 0); f.VerticalAlignment = VerticalAlignment.Center; return f; }
     TaskCompletionSource<int>? _ask;
     string? _aboutContext; // "ask about this page": which tab the next message is about
@@ -40,20 +41,23 @@ public sealed class ZntchChat : Border, IAskSurface
         TextElement.SetFontFamily(this, ChatRender.Text);
 
         // header: mark (draws itself while thinking), name, round icon buttons
-        var name = new TextBlock { Text = ZntchBrain.Name, FontFamily = ChatRender.Display, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = ChatRender.Display, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         name.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
+        name.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Text") { Source = main.PanelTitle }); // follows a new name
         var tools = new StackPanel { Orientation = Orientation.Horizontal };
         Button? hist = null, mem = null;
-        tools.Children.Add(Round("", "Nowa rozmowa", ZntchBrain.NewChat));
-        tools.Children.Add(hist = Round("", "Poprzednie rozmowy", () => ShowHistory(hist!)));
-        tools.Children.Add(Round("", "Agenci: Twoi i wbudowani, nowy agent", () => ZntchConfig.ShowAgents(Window.GetWindow(this)!)));
-        tools.Children.Add(mem = Round("", "Pamięć (plik Markdown: czytaj, edytuj, usuń)", () => ShowMemory(mem!)));
-        tools.Children.Add(Round("", "Ustawienia ZntchAI: model, uprawnienia, agenci", _main.OpenAiSettings));
+        tools.Children.Add(Round("", "Nowa rozmowa", ZntchBrain.NewChat, 28));
+        tools.Children.Add(hist = Round("", "Poprzednie rozmowy", () => ShowHistory(hist!), 28));
+        tools.Children.Add(Round("", "Agenci: Twoi i wbudowani, nowy agent", () => ZntchConfig.ShowAgents(Window.GetWindow(this)!), 28));
+        tools.Children.Add(mem = Round("", "Pamięć (plik Markdown: czytaj, edytuj, usuń)", () => ShowMemory(mem!), 28));
+        tools.Children.Add(Round("", "Ustawienia ZntchAI: model, uprawnienia, agenci", _main.OpenAiSettings, 28));
+        tools.Children.Add(Round("\uE711", "Zamknij panel", _main.ClosePanel, 28));
         DockPanel.SetDock(tools, Dock.Right);
         var head = _head;
         head.Children.Add(tools);
         head.Children.Add(_logo);
         head.Children.Add(_mark);
+        head.Children.Add(name);
 
         _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
@@ -63,12 +67,12 @@ public sealed class ZntchChat : Border, IAskSurface
         _askText.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         var askButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         askButtons.Children.Add(ChatRender.Pill("Nie", "Nie pozwalaj", () => Answer(0)));
-        _always = ChatRender.Pill("Zawsze pozwalaj", "To narzędzie od teraz bez pytania (Ustawienia → ZntchAI → Uprawnienia)", () => Answer(2));
+        _always = ChatRender.Pill("Zawsze", "Zawsze pozwalaj: to narzędzie od teraz bez pytania (Ustawienia → ZntchAI → Uprawnienia)", () => Answer(2));
         askButtons.Children.Add(_always);
         askButtons.Children.Add(ChatRender.Pill("Pozwól", "Tylko tym razem", () => Answer(1)));
         var askTitle = new TextBlock { Text = $"{ZntchBrain.Name} pyta o zgodę", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
         askTitle.SetResourceReference(TextBlock.ForegroundProperty, "ZAccent");
-        _askCard.Child = new StackPanel { Children = { askTitle, _askText, askButtons } };
+        _askCard.Child = new StackPanel { Children = { askTitle, new ScrollViewer { Content = _askText, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, askButtons } };
 
         // "about this page": a chip above the input until the message goes
         _aboutText.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
@@ -107,7 +111,10 @@ public sealed class ZntchChat : Border, IAskSurface
         DockPanel.SetDock(clip, Dock.Left);
         inputRow.Children.Add(clip);
         inputRow.Children.Add(right);
-        inputRow.Children.Add(_input);
+        // an empty box says what it's for
+        _hint.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
+        _input.TextChanged += (_, _) => _hint.Visibility = _input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        inputRow.Children.Add(new Grid { Children = { _input, _hint } });
         // pictures: dropped on the box, or pasted (Ctrl+V with a picture on the clipboard)
         _input.AllowDrop = true;
         _input.PreviewDragOver += (_, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.Bitmap)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
@@ -119,14 +126,15 @@ public sealed class ZntchChat : Border, IAskSurface
         _inputBox = new Border { Margin = new Thickness(12, 8, 12, 6), Padding = new Thickness(2, 2, 4, 2), Child = inputRow, BorderThickness = new Thickness(1) }.R(18);
         _inputBox.SetResourceReference(BackgroundProperty, "ZField");
         FitInput();
-        var foot = new DockPanel { Margin = new Thickness(14, 0, 14, 10) };
+        var foot = new WrapPanel { Margin = new Thickness(14, 0, 14, 8) }; // a narrow panel: what you spent goes under the buttons
         _cost.SetResourceReference(TextBlock.ForegroundProperty, "ZText");
         _modeBtn = ModeButton();
-        DockPanel.SetDock(_modeBtn, Dock.Left);
         foot.Children.Add(_modeBtn);
         // the model, switchable right here (the same list as in Settings → ZntchAI)
         var modelBtn = ChatRender.Pill(Models.Of(Settings.Current.AgentModel).Label.Split(" (")[0] + " ▾", "Zmień model ZntchAI", () => { });
-        modelBtn.Margin = new Thickness(6, 0, 0, 0);
+        modelBtn.Margin = new Thickness(6, 0, 8, 2);
+        modelBtn.Padding = new Thickness(9, 3, 9, 3); // the same size as the mode beside it
+        modelBtn.FontSize = 11.5;
         modelBtn.Click += (_, _) =>
         {
             var m = new ContextMenu { PlacementTarget = modelBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
@@ -145,9 +153,8 @@ public sealed class ZntchChat : Border, IAskSurface
             }
             m.IsOpen = true;
         };
-        DockPanel.SetDock(modelBtn, Dock.Left);
         foot.Children.Add(modelBtn);
-        _cost.Margin = new Thickness(8, 0, 0, 0);
+        _cost.Margin = new Thickness(1, 3, 0, 3);
         _cost.TextTrimming = TextTrimming.CharacterEllipsis;
         foot.Children.Add(_cost);
 
@@ -232,7 +239,7 @@ public sealed class ZntchChat : Border, IAskSurface
             }
             b.ToolTip = m switch
             {
-                ZntchBrain.Modes.Auto => "Auto: wchodzi na nowe strony i używa narzędzi „Pytaj” bez pytania; płatności, formularze i usuwanie nadal pytają",
+                ZntchBrain.Modes.Auto => "Auto: wchodzi na nowe strony i używa narzędzi „Pytaj” bez pytania; płatności, formularze, usuwanie i konektory nadal pytają",
                 ZntchBrain.Modes.Bypass => "Bypass: nie pyta o nic, także o płatności i wysyłanie (do zamknięcia Znatch)",
                 _ => "Domyślne: pyta tak, jak ustawiono w uprawnieniach",
             };
@@ -243,7 +250,7 @@ public sealed class ZntchChat : Border, IAskSurface
             foreach (var (mode, desc) in new[]
             {
                 (ZntchBrain.Modes.Default, "pyta tak, jak w uprawnieniach"),
-                (ZntchBrain.Modes.Auto, "strony i „Pytaj” bez pytania; płatności nadal pytają"),
+                (ZntchBrain.Modes.Auto, "strony i „Pytaj” bez pytania; płatności i konektory nadal pytają"),
                 (ZntchBrain.Modes.Bypass, "nie pyta o nic, także o płatności"),
             })
             {
@@ -370,6 +377,7 @@ public sealed class ZntchChat : Border, IAskSurface
 
     public void SetAbout(Tab? t, string? selection)
     {
+        _hint.Text = t == null ? "Napisz wiadomość" : selection is { Length: > 0 } ? "Zapytaj o zaznaczenie" : "Zapytaj o tę stronę";
         if (t == null) { _aboutContext = null; _about.Visibility = Visibility.Collapsed; return; }
         var sel = selection is { Length: > 0 } s ? (s.Length > 4000 ? s[..4000] + "…" : s) : null;
         _aboutText.Text = sel != null ? $"Zaznaczenie: „{Ai.Snippet(sel)}”" : $"Strona: {t.Title}";

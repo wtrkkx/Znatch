@@ -34,6 +34,7 @@ public static class BrowserGuide
             - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku (Shift+klik), okienka logowania nad stroną.
               Podgląd i okienko logowania zamienia w zwykłą kartę przycisk „Otwórz w karcie” albo Ctrl+Enter.
             - Wygląd okna: trzy do wyboru (klasyczny, A · Pasek, C · Karty) w Ustawienia → Wygląd albo skrótem.
+            - Aktualizacje: Ustawienia → Wygląd → Aktualizacje (Sprawdź, Zainstaluj, strona Znatcha na GitHubie). Raz dziennie Znatch sam sprawdza, czy jest nowa wersja; kropka przy zębatce = jest. Instaluje się dopiero po kliknięciu.
             - Wygląd: motywy wbudowane i własne (Ustawienia → Wygląd → „+”), Dostosuj: każdy element interfejsu da się wyłączyć.
             - Ustawienia: import zakładek i historii z innej przeglądarki, kopie zapasowe i eksport ustawień, rozszerzenia Chrome, ustaw jako domyślną przeglądarkę.
             - Rozszerzenia: przycisk z puzzlem albo wpisz znatch://extensions w pasek adresu. Dodawanie ze sklepu Chrome (pasek „Dodaj do Znatch”)

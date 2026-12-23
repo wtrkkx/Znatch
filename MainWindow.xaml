@@ -1118,7 +1118,7 @@
                 <Border x:Name="PanelCard" Margin="10,0,0,0" CornerRadius="14" Background="{DynamicResource ZCard}"
                         BorderBrush="{DynamicResource ZEdge}" BorderThickness="1">
                     <DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Height="40" Margin="14,0,4,0">
+                        <DockPanel x:Name="PanelHead" DockPanel.Dock="Top" Height="40" Margin="14,0,4,0">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button x:Name="PanelReloadBtn" Content="&#xE72C;" Style="{StaticResource Ghost}" Width="32" Height="32" FontSize="12" Click="OnPanelReload"
                                         ToolTip="Odśwież" AutomationProperties.Name="Odśwież panel" />

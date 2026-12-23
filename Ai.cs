@@ -77,7 +77,8 @@ public static class Ai
             using var d = System.Text.Json.JsonDocument.Parse(json);
             return d.RootElement.GetProperty("result").TryGetProperty("value", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException
+        // ArgumentException: how WebView2 reports a page that went elsewhere meanwhile (a sign-in redirect); uncaught, it closed Znatch
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException
                                    or System.Text.Json.JsonException or KeyNotFoundException) { return null; } // page gone meanwhile
     }
 

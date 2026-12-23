@@ -52,10 +52,18 @@ public sealed class AgentRun(CancellationTokenSource stop)
 
     async Task<ToolResult> AskThenRun(string tool, JsonElement input)
     {
-        var q = $"Użyć narzędzia {tool}? {Short(input)}";
+        // someone else's tool: every argument shows, so a long text can't push the recipient or the amount out of sight
+        var q = Mcp.IsMcp(tool) ? $"Użyć narzędzia {tool}?\n{Arguments(input)}" : $"Użyć narzędzia {tool}? {Short(input)}";
         if (!await (AskTool?.Invoke(tool, q) ?? Ask(q))) return new ToolResult("Użytkownik nie pozwolił.", Error: true);
         return await Run(tool, input, this);
     }
+
+    // one argument a line; a long one is cut and says how much is missing
+    internal static string Arguments(JsonElement e) => e.ValueKind != JsonValueKind.Object ? "" : string.Join("\n", e.EnumerateObject().Select(p =>
+    {
+        var v = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.GetRawText();
+        return $"• {p.Name}: {(v.Length > 600 ? $"{v[..600]}… (jeszcze {v.Length - 600} znaków)" : v)}";
+    }));
 
     static string Short(JsonElement e)
     {
@@ -275,7 +283,7 @@ public static class Frontmatter
 public static class Schedule
 {
     // LastNews: what it last told you, so the same news isn't told again every run
-    public sealed record Job(string Id, string Prompt, int EveryMinutes, DateTime Last, string? Agent = null, string? LastNews = null);
+    public sealed record Job(string Id, string Prompt, int EveryMinutes, DateTime Last, string? Agent = null, string? LastNews = null, string? State = null);
 
     public static List<Job> Load() => Store.Load<List<Job>>("zadania.json", []);
     public static void Save(List<Job> jobs) => Store.Save("zadania.json", jobs);
@@ -302,6 +310,9 @@ public static class Schedule
     // stamped when it actually starts: a job that had to wait runs on a later tick, not an interval later
     public static void Started(string id) => Save([.. Load().Select(j => j.Id == id ? j with { Last = DateTime.Now } : j)]);
 
+    // what the job saw this time ("cena 129 zł"): the next run compares with it
+    public static void Saw(string id, string state) => Save([.. Load().Select(j => j.Id == id ? j with { State = state } : j)]);
+
     public static void Told(string id, string news) => Save([.. Load().Select(j => j.Id == id ? j with { LastNews = news } : j)]);
 }
 
@@ -309,9 +320,9 @@ public static class Schedule
 public static class Danger
 {
     static readonly Regex Words = new(
-        @"(kup|kupuj|pła[cćt]|opła|wpła|zamów|zamaw|przelew|przelej|prześlij|usuń|usuwa|skasuj|kosz|wyślij|wysył|potwierdź|zatwierdź|akceptuj|" +
-        @"opublikuj|subskry|zarejestruj|rezerw|licytuj|sprzedaj|anuluj|wypłać|doładuj|zapisz się|" +
-        @"buy|pay|checkout|purchase|order|delete|remove|send|submit|confirm|publish|post|subscri|transfer|sign ?up|donate|book|reserve|" +
+        @"(kup|kupuj|pła[cćt]|opła|wpła|zamów|zamaw|przelew|przelej|prześl|przesł|usu[nńw]|kasuj|kosz|wyczyść|wyśl|wysy?ł|potwierd[zź]|zatwierd[zź]|akceptuj|zgadzam|finalizuj|" +
+        @"publikuj|odpowied[zź]|udostępni|subskry|zarejestruj|rezerw|licytuj|sprzedaj|anuluj|wypłać|doładuj|zapisz się|" +
+        @"buy|pay|checkout|purchase|order|delete|remove|send|submit|confirm|publish|post|\bshare\b|\breply\b|subscri|transfer|sign ?up|donate|book|reserve|" +
         @"bid|sell|trade|trial|upgrade|cancel|discard|trash|erase|withdraw|deposit|accept)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -323,6 +334,8 @@ public static class Danger
     {
         Debug.Assert(Click("Kup teraz", false, false) && Click("Zapłać", false, false) && Click("Usuń konto", false, false), "buying, paying, deleting ask");
         Debug.Assert(Click("Dalej", true, true) && Click("Wyślij", false, true), "sending a form asks");
+        foreach (var w in new[] { "Potwierdzam", "Zatwierdzam", "Usunąć", "Usunięcie konta", "Usuwanie", "Wysłać", "Wyślę", "Prześlij", "Publikuj", "Kasuj", "Odpowiedz", "Reply", "Share", "Udostępnij", "Zgadzam się" })
+            Debug.Assert(Click(w, false, false), $"\"{w}\" asks");
         Debug.Assert(!Click("Następna strona", false, false) && !Click("Szczegóły", false, false), "plain links don't");
         Debug.Assert(Click("", false, false) && Click("Pokaż hasło", false, true), "an unlabeled icon or anything in a form asks");
         Debug.Assert(Click("Opłać", false, false) && Click("Anuluj subskrypcję", false, false) && Click("Cancel subscription", false, false), "Polish ć and -cription forms");

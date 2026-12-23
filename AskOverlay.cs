@@ -17,9 +17,13 @@ namespace Znatch;
 // simply appears. The browser stays usable underneath. Esc or × closes it; it can move to the side panel or a tab.
 public sealed class AskOverlay : Window
 {
-    const double W = 440, Gap = 22, Radius = 22, Glow = 30;
+    const double W = 440, Radius = 8, Glow = 30; // 8: Windows' own window corners
+    internal const double Gap = 16;
 
     readonly Window _main, _glow;
+    readonly FrameworkElement _area; // the pages: the card stays off the tabs, the side panel and the rail
+    readonly TextBlock _question;
+    Vector _dragged; // how far you moved it from its corner
     readonly WebView2 _view = new();
     readonly PanelDef _ai;
     readonly string _prompt;
@@ -32,9 +36,10 @@ public sealed class AskOverlay : Window
     internal CoreWebView2? Core => _view.CoreWebView2;
     internal Window GlowWindow => _glow;
 
-    public AskOverlay(Window main, Task<CoreWebView2Environment> env, PanelDef ai, string prompt)
+    public AskOverlay(Window main, FrameworkElement area, Task<CoreWebView2Environment> env, PanelDef ai, string prompt)
     {
         _main = main;
+        _area = area;
         _ai = ai;
         _prompt = prompt;
         Owner = main;
@@ -70,7 +75,7 @@ public sealed class AskOverlay : Window
         // header: the AI, the question, and where else it can go
         var logo = new Image { Source = ai.Logo, Width = 20, Height = 20, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         var name = new TextBlock { Text = ai.Name, FontWeight = FontWeights.SemiBold, FontSize = 14 };
-        var question = new TextBlock { Text = Ai.Topic(prompt), FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
+        var question = _question = new TextBlock { Text = Ai.Topic(prompt), FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
         question.SetResourceReference(TextBlock.ForegroundProperty, "ZMuted");
         var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(name);
@@ -85,7 +90,13 @@ public sealed class AskOverlay : Window
         header.Children.Add(logo);
         header.Children.Add(buttons);
         header.Children.Add(titles);
-        header.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 1) try { DragMove(); } catch (InvalidOperationException) { } };
+        header.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount != 1) return;
+            var from = new Point(Left, Top);
+            try { DragMove(); } catch (InvalidOperationException) { return; }
+            _dragged += new Point(Left, Top) - from; // it stays where you put it when the browser moves
+        };
 
         _view.Margin = new Thickness(8, 0, 8, 8);
         var root = new DockPanel();
@@ -95,20 +106,23 @@ public sealed class AskOverlay : Window
         Content = root;
 
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { CloseAnimated(); e.Handled = true; } };
-        SourceInitialized += (_, _) => RoundWindow();
-        SizeChanged += (_, _) => { RoundWindow(); FollowGlow(); };
+        // Windows rounds it: a region of our own is taken away again by the theme's window frame (square corners in a round glow)
+        SourceInitialized += (_, _) => WindowRect.RoundCorners(this);
+        SizeChanged += (_, _) => FollowGlow();
         LocationChanged += (_, _) => FollowGlow();
         _view.SizeChanged += (_, _) => RoundPage();
-        DpiChanged += (_, _) => { RoundWindow(); RoundPage(); }; // another monitor, another scale
+        DpiChanged += (_, _) => RoundPage(); // another monitor, another scale
         _glow.SourceInitialized += (_, _) => GlowIgnoresInput();
         main.LocationChanged += OnMainMoved;
-        main.SizeChanged += OnMainMoved;
+        main.StateChanged += OnMainMoved;
+        area.SizeChanged += OnMainMoved; // the window, the side panel or the tabs changed size
         Loaded += async (_, _) => { Enter(); await Load(env); };
         Closed += (_, _) =>
         {
             _closing = true;
             main.LocationChanged -= OnMainMoved;
-            main.SizeChanged -= OnMainMoved;
+            main.StateChanged -= OnMainMoved;
+            area.SizeChanged -= OnMainMoved;
             _glow.Close();
             _view.Dispose();
         };
@@ -126,18 +140,33 @@ public sealed class AskOverlay : Window
         return b;
     }
 
-    // lower-right corner of the browser's content
+    // lower-right corner of the pages
     void Place()
     {
-        var r = WindowRect.Of(_main);
-        Width = Math.Min(W, r.Width - 2 * Gap);
-        Height = Math.Max(320, Math.Min(680, r.Height - 2 * Gap - 40));
-        Left = r.Right - Width - Gap;
-        Top = r.Bottom - Height - Gap;
+        if (_main.WindowState == WindowState.Minimized) return;
+        var win = WindowRect.Of(_main);
+        var r = Area(win);
+        Width = Math.Clamp(r.Width - 2 * Gap, 320, W);
+        Height = Math.Clamp(r.Height - 2 * Gap, 320, 680);
+        // in its corner, or where you dragged it, but always with its header within reach
+        Left = Math.Clamp(r.Right - Width - Gap + _dragged.X, Math.Min(win.Left, win.Right - Width), Math.Max(win.Left, win.Right - Width));
+        Top = Math.Clamp(r.Bottom - Height - Gap + _dragged.Y, win.Top, Math.Max(win.Top, win.Bottom - 60));
         FollowGlow();
     }
 
-    void OnMainMoved(object? sender, EventArgs e) { if (!_closing) Place(); }
+    Rect Area(Rect window)
+    {
+        if (_area.ActualWidth < 1 || PresentationSource.FromVisual(_area)?.CompositionTarget is not { } to) return window;
+        var m = to.TransformFromDevice;
+        return new Rect(m.Transform(_area.PointToScreen(new Point())), m.Transform(_area.PointToScreen(new Point(_area.ActualWidth, _area.ActualHeight))));
+    }
+
+    void OnMainMoved(object? sender, EventArgs e)
+    {
+        if (_closing) return;
+        if (sender == _main) Place();
+        Dispatcher.BeginInvoke(() => { if (!_closing) Place(); }, System.Windows.Threading.DispatcherPriority.Loaded); // again once the new layout is in place
+    }
 
     void FollowGlow()
     {
@@ -177,6 +206,7 @@ public sealed class AskOverlay : Window
 
     async Task Load(Task<CoreWebView2Environment> env)
     {
+        _view.DefaultBackgroundColor = MainWindow.CardColor(); // no white flash before the page is there
         try { await _view.EnsureCoreWebView2Async(await env); }
         catch (Exception) when (_closing) { return; }
         if (_closing) return;
@@ -204,19 +234,34 @@ public sealed class AskOverlay : Window
             catch (JsonException) { }
         };
         // the question goes in once the chat has loaded; signed out, it waits for the page after signing in
-        int tries = 0;
+        int page = 0;
+        var home = Host(Ai.NewChatUrl(_ai));
         core.NavigationCompleted += async (_, e) =>
         {
-            if (_sent || !e.IsSuccess || _closing) return;
+            int mine = ++page; // every page tries for itself: the one before may still be waiting for its message box
+            if (_sent || !e.IsSuccess || _closing || Host(core.Source) != home) return; // never into another site's box (Google's sign-in)
+            _ = Hint(() => mine == page);
+            var result = await Ai.SendAsync(core, _prompt);
+            if (_closing || result == null) return;
+            SendResult = result;
+            if (result == "no-editor") return; // a sign-in page: the next page tries again
             _sent = true;
-            SendResult = await Ai.SendAsync(core, _prompt);
-            if (SendResult is null or "no-editor" && ++tries < 4) _sent = false; // a sign-in page or a reload: next page tries again
+            _question.Text = Ai.Topic(_prompt);
         };
         try { core.Navigate(Ai.NewChatUrl(_ai)); } catch (ArgumentException) { CloseAnimated(); }
         _view.Focus();
     }
 
-    // ---------- rounded corners for the window and the page inside (GDI regions; the glow hides their edge) ----------
+    internal static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? (u.Host.StartsWith("www.") ? u.Host[4..] : u.Host) : "";
+
+    // no message box after a few seconds is nearly always a sign-in page: say that the question isn't lost
+    async Task Hint(Func<bool> samePage)
+    {
+        await Task.Delay(4000);
+        if (!_sent && !_closing && samePage()) _question.Text = "Zaloguj się, pytanie wyśle się samo";
+    }
+
+    // ---------- rounded corners for the page inside (a GDI region) ----------
 
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
@@ -231,20 +276,11 @@ public sealed class AskOverlay : Window
     }
     [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
 
-    void RoundWindow()
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero || ActualWidth < 1) return;
-        var s = VisualTreeHelper.GetDpi(this);
-        int w = (int)Math.Round(ActualWidth * s.DpiScaleX), h = (int)Math.Round(ActualHeight * s.DpiScaleY), d = (int)Math.Round(2 * Radius * s.DpiScaleX);
-        SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d), true);
-    }
-
     void RoundPage()
     {
         if (_view.Handle == IntPtr.Zero || _view.ActualWidth < 1) return;
         var s = VisualTreeHelper.GetDpi(_view);
-        int w = (int)Math.Round(_view.ActualWidth * s.DpiScaleX), h = (int)Math.Round(_view.ActualHeight * s.DpiScaleY), d = (int)Math.Round(2 * 14 * s.DpiScaleX);
+        int w = (int)Math.Round(_view.ActualWidth * s.DpiScaleX), h = (int)Math.Round(_view.ActualHeight * s.DpiScaleY), d = (int)Math.Round(2 * Radius * s.DpiScaleX);
         SetWindowRgn(_view.Handle, CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d), true);
     }
 }

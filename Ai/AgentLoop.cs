@@ -43,7 +43,7 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
             var resp = await _client.Beta.Messages.Create(new MessageCreateParams
             {
                 Model = model,
-                MaxTokens = 4096,
+                MaxTokens = 8192, // thinking counts too, on the models that think
                 Betas = ["advisor-tool-2026-03-01"],
                 // Haiku 5.5's simple steps: no thinking, cheaper and faster. Opus 5.5 can't turn it off and Sonnet 5.5
                 // rejects "disabled"; the older models think only when asked: leave it out for all of them
@@ -79,11 +79,20 @@ public sealed class AgentLoop(string apiKey, string system, IReadOnlyList<ToolDe
             if (text.Length > 0) run.Say(text);
             if (resp.StopReason == "pause_turn") continue; // the advisor is still thinking: carry on
             var uses = resp.Content.Select(b => b.TryPickToolUse(out var u) ? u : null).OfType<BetaToolUseBlock>().ToList();
-            if (uses.Count == 0) return text;
+            bool cut = resp.StopReason == "max_tokens";
+            if (uses.Count == 0)
+            {
+                if (!cut) return text;
+                const string note = "(odpowiedź urwana, bo za długa; napisz „dalej”, a dokończę)";
+                if (text.Length == 0) return note;
+                run.Say(note);
+                return text + "\n" + note;
+            }
 
             // delegations run side by side (sub-agents queue for 3 slots); everything else one after another
             async Task<ToolResult> Exec(BetaToolUseBlock u)
             {
+                if (cut && u == uses[^1]) return new ToolResult("Wywołanie urwane w połowie (za długie). Zrób to w mniejszych częściach.", Error: true);
                 try { return await run.Execute(u.Name, JsonSerializer.SerializeToElement(u.Input)); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { return new ToolResult("Błąd: " + ex.Message, Error: true); }

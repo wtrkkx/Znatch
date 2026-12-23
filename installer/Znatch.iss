@@ -121,10 +121,35 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\Znatch.e
 ; Windows caches taskbar and Start icons: refresh them so an updated logo shows at once
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait
 Filename: "{app}\Znatch.exe"; Description: "{cm:LaunchProgram,Znatch}"; Flags: nowait postinstall skipifsilent
+; an update started from Znatch's own Settings: the new version opens by itself
+Filename: "{app}\Znatch.exe"; Flags: nowait runasoriginaluser; Check: FromZnatch
 
 ; User data (%LOCALAPPDATA%\Znatch: session, history, settings, logins) is kept on uninstall on purpose.
 
 [Code]
+// "/ZNATCHPID=n": started by a running Znatch (Updates.cs) that is just closing. Wait for it to save and end, up to 20 s.
+function OpenProcess(access: LongWord; inherit: Boolean; pid: LongWord): LongWord; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(h: LongWord; ms: LongWord): LongWord; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(h: LongWord): Boolean; external 'CloseHandle@kernel32.dll stdcall';
+
+function FromZnatch(): Boolean;
+begin
+  Result := StrToIntDef(ExpandConstant('{param:ZNATCHPID|0}'), 0) > 0;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var h: LongWord;
+begin
+  Result := '';
+  if not FromZnatch() then Exit;
+  h := OpenProcess($00100000 { SYNCHRONIZE }, False, StrToIntDef(ExpandConstant('{param:ZNATCHPID|0}'), 0));
+  if h <> 0 then
+  begin
+    WaitForSingleObject(h, 20000);
+    CloseHandle(h);
+  end;
+end;
+
 // Windows 11 ships the WebView2 runtime; older Windows 10 may not.
 function WebView2Installed(): Boolean;
 var v: String;

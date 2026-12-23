@@ -18,7 +18,7 @@ public sealed class PanelToggle(PanelDef def, bool on)
 public partial class SettingsWindow : Window
 {
     readonly Action _changed;
-    readonly bool _ready;
+    bool _ready;
     bool _closing;
 
     public SettingsWindow(Window owner, Action changed, string? page = null)
@@ -48,6 +48,7 @@ public partial class SettingsWindow : Window
         AdBlockBox.IsChecked = s.AdBlock;
         AdInfo.Text = $"EasyList: {AdBlock.AdCount:N0} domen reklamowych, odświeżane co tydzień";
         TrackingBox.IsChecked = s.AntiTracking;
+        UpdateBox.IsChecked = s.UpdateCheck;
         MaskBox.IsChecked = s.AutoMask;
         TrackInfo.Text = $"EasyPrivacy: {AdBlock.TrackerCount:N0} domen śledzących · usuwa znaczniki z linków (utm, fbclid, gclid…) · wysyła „nie śledź” (GPC)";
         RefreshPanels();
@@ -61,6 +62,7 @@ public partial class SettingsWindow : Window
         KeyList.ItemsSource = keys;
         LoadAi();
         ShowDefault();
+        ShowUpdate();
         _ready = true;
 
         if (page == "panels") TabPanels.IsChecked = true;
@@ -250,6 +252,7 @@ public partial class SettingsWindow : Window
         if (Engine.SelectedItem is EngineDef en) s.Engine = en.Name;
         s.AdBlock = AdBlockBox.IsChecked == true;
         s.AntiTracking = TrackingBox.IsChecked == true;
+        s.UpdateCheck = UpdateBox.IsChecked == true;
         s.AutoMask = MaskBox.IsChecked == true;
         s.Save();
         _changed();
@@ -661,12 +664,15 @@ public partial class SettingsWindow : Window
         return stack;
     }
 
-    void ReloadThemes()
+    internal void ReloadThemes()
     {
+        var key = Settings.Current.Theme;
         var themes = new ListCollectionView(App.Themes.ToList());
         themes.GroupDescriptions.Add(new PropertyGroupDescription("Value.Group"));
+        _ready = false; // filling the list isn't you choosing a theme (WPF picks its first item on the way)
         Theme.ItemsSource = themes;
-        Theme.SelectedItem = App.Themes.FirstOrDefault(p => p.Key == Settings.Current.Theme, App.Themes.First());
+        Theme.SelectedItem = App.Themes.FirstOrDefault(p => p.Key == key, App.Themes.First());
+        _ready = true;
     }
 
     // a custom panel: returns what's wrong, or null when it was added
@@ -700,6 +706,46 @@ public partial class SettingsWindow : Window
     }
 
     // ---------- Tor ----------
+
+    // ---------- new versions (Updates) ----------
+
+    void ShowUpdate(string? note = null)
+    {
+        UpdateState.Text = $"Znatch {Backup.Version}. " + (note ?? (Updates.Found is { } r ? $"Jest nowa wersja: {r.Version}." : ""));
+        UpdateBtn.Content = Updates.Found != null && Updates.Installed ? "Zainstaluj" : "Sprawdź";
+    }
+
+    async void OnUpdate(object sender, RoutedEventArgs e)
+    {
+        UpdateBtn.IsEnabled = false;
+        try
+        {
+            if (Updates.Found is not { } r || !Updates.Installed)
+            {
+                ShowUpdate("Sprawdzam…");
+                ShowUpdate(await Updates.CheckAsync());
+                return;
+            }
+            var file = await Updates.DownloadAsync(r, p => UpdateState.Text = $"Pobieram Znatch {r.Version}… {p:P0}");
+            if (file == null) { ShowUpdate("Pobrany plik nie zgadza się z tym z GitHuba, usunąłem go. Spróbuj jeszcze raz."); return; }
+            if (_closing) return; // Settings closed while it was downloading: nothing starts behind your back
+            if (MessageBox.Show(this, $"Zainstalować Znatch {r.Version}? Znatch zamknie się i po chwili otworzy znowu z Twoimi kartami.", "Znatch: nowa wersja",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) { ShowUpdate(); return; }
+            if (Updates.Install(file)) Application.Current.Shutdown();
+            else ShowUpdate("Instalator się nie uruchomił.");
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.IO.IOException or OperationCanceledException or UnauthorizedAccessException)
+        {
+            ShowUpdate("Nie udało się pobrać nowej wersji. Spróbuj później.");
+        }
+        finally { UpdateBtn.IsEnabled = true; }
+    }
+
+    void OnGitHub(object sender, RoutedEventArgs e)
+    {
+        if (Owner is MainWindow w) w.OpenTab(Updates.Page);
+        Close();
+    }
 
     async void OnCheckTor(object sender, RoutedEventArgs e)
     {

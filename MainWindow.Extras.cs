@@ -319,7 +319,7 @@ public partial class MainWindow
         if (!S.AskOverlay && item != null) { OpenPanel(item, Ai.NewChatUrl(ai), prompt); return; }
         _askOverlay?.Close(); // one at a time: a new question replaces the last card
         _env ??= CreateEnv();
-        var card = new AskOverlay(this, _env, ai, prompt);
+        var card = new AskOverlay(this, Host, _env, ai, prompt);
         card.ToTab += url => Open(url);
         card.ToPanel += (def, url) =>
         {

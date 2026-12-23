@@ -92,6 +92,7 @@ public sealed class Tab : INotifyPropertyChanged
     // a page's window.open waiting for this tab's WebView2 to exist
     public (CoreWebView2NewWindowRequestedEventArgs Req, CoreWebView2Deferral Deferral)? Pending { get; set; }
 
+    public bool ErrorPage { get; set; } // what it shows is the engine's error page (wrong address, no network): no history entry
     public string NavHost { get; set; } = ""; // host of the top-level navigation in progress
     public string? Mask { get; set; } // the browser this tab's engine says it is (BrowserMask), null = Znatch itself
     public DateTime LockerAt { get; set; } // last on a link locker ("complete tasks"): stricter rules for a while (Lockers)

@@ -67,6 +67,7 @@ public static class ChatRender
         {
             Document = doc, IsReadOnly = true, IsDocumentEnabled = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
             Padding = new Thickness(0), IsTabStop = false, Cursor = Cursors.Arrow, Template = Plain, FocusVisualStyle = null,
+            MinHeight = 0, // the theme's 32 left a gap under a one-line message
             SelectionBrush = new SolidColorBrush(ZMark.Accent) { Opacity = 0.35 },
         };
         box.SetResourceReference(Control.ForegroundProperty, "ZText");
@@ -75,7 +76,8 @@ public static class ChatRender
         {
             // your message on the right, tinted
             bubble.HorizontalAlignment = HorizontalAlignment.Right;
-            bubble.MaxWidth = 300;
+            bubble.MaxWidth = Math.Min(300, MineWidth(line.Text, doc)); // as wide as what you wrote
+            if (doc.Blocks.LastBlock is Paragraph end) end.Margin = new Thickness(end.Margin.Left, end.Margin.Top, end.Margin.Right, 0);
             Glass(bubble, edge: true);
             bubble.BorderThickness = new Thickness(1);
         }
@@ -100,6 +102,13 @@ public static class ChatRender
             stack.Children.Add(CopyButton(line.Text));
         }
         return stack;
+    }
+
+    static double MineWidth(string text, FlowDocument doc)
+    {
+        if (doc.Blocks.Any(b => b is not Paragraph)) return 300; // a list, code or a table takes the room it can
+        return 44 + text.Split('\n').Max(l => new FormattedText(l.TrimEnd(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(Text, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), doc.FontSize, Brushes.Black, 1.0).WidthIncludingTrailingWhitespace);
     }
 
     // your message, the page it's about, the answer under the pointer: glass in the theme's colour in the classic look, a flat tint in the others
@@ -336,12 +345,10 @@ public static class ChatRender
             // never narrower than its longest word: "Łączność" doesn't break into "Łącznoś / ć"
             var word = rows.Where(r => c < r.Length).SelectMany(r => r[c].Replace("*", "").Split(' ', StringSplitOptions.RemoveEmptyEntries)).DefaultIfEmpty("").MaxBy(w => w.Length)!;
             var wordWidth = new FormattedText(word, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                                              new Typeface(Display, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size - 0.5, Brushes.Black, 1.0).WidthIncludingTrailingWhitespace;
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(avg, 6, 40), GridUnitType.Star), MinWidth = Math.Clamp(wordWidth + 28, 48, 150) });
+                                              new Typeface(Text, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size - 0.5, Brushes.Black, 1.0).WidthIncludingTrailingWhitespace;
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(avg, 6, 40), GridUnitType.Star), MinWidth = Math.Clamp(wordWidth + 26, 48, 150) });
         }
-        // many columns in a narrow chat: the minimums shrink together so the table still fits (text wraps instead of being cut off)
         var mins = grid.ColumnDefinitions.Sum(d => d.MinWidth);
-        if (mins > 300) foreach (var d in grid.ColumnDefinitions) d.MinWidth *= 300 / mins;
         var tint = ZMark.Accent;
         for (int r = 0; r < rows.Count; r++)
         {
@@ -369,11 +376,14 @@ public static class ChatRender
                 grid.Children.Add(cell);
             }
         }
-        var card = new Border { BorderThickness = new Thickness(1), Child = grid, SnapsToDevicePixels = true }.R(12);
+        // wider than the chat (a narrow panel): the table scrolls sideways, nothing is cut off and no word breaks in half
+        var side = new SideScroll { Content = grid };
+        side.SizeChanged += (_, _) => grid.Width = Math.Max(side.ActualWidth, mins);
+        var card = new Border { BorderThickness = new Thickness(1), Child = side, SnapsToDevicePixels = true }.R(12);
         card.SetResourceReference(Border.BorderBrushProperty, "ZStroke");
         card.SetResourceReference(Border.BackgroundProperty, "ZCard");
         // the rounded corners cut the header's tint too
-        grid.SizeChanged += (_, e) => grid.Clip = new RectangleGeometry(new Rect(e.NewSize), 11, 11);
+        side.SizeChanged += (_, e) => side.Clip = new RectangleGeometry(new Rect(e.NewSize), 11, 11);
         return new BlockUIContainer(card) { Margin = new Thickness(0, 2, 0, 12) };
     }
 
@@ -438,10 +448,12 @@ public static class ChatRender
     // click: a preview; Ctrl+click: a new tab
     static Hyperlink Link(string text, string url)
     {
-        var h = new Hyperlink(new Run(text)) { ToolTip = url + "\nKliknij: podgląd · Ctrl+klik: nowa karta", TextDecorations = null, Cursor = Cursors.Hand };
+        // a black-and-white theme has no link colour: the line under it says it's a link
+        var line = ZMark.Accent is var a && Math.Abs(a.R - a.G) < 12 && Math.Abs(a.G - a.B) < 12 ? TextDecorations.Underline : null;
+        var h = new Hyperlink(new Run(text)) { ToolTip = url + "\nKliknij: podgląd · Ctrl+klik: nowa karta", TextDecorations = line, Cursor = Cursors.Hand };
         h.SetResourceReference(TextElement.ForegroundProperty, "ZAccent");
         h.MouseEnter += (_, _) => h.TextDecorations = TextDecorations.Underline;
-        h.MouseLeave += (_, _) => h.TextDecorations = null;
+        h.MouseLeave += (_, _) => h.TextDecorations = line;
         h.Click += (_, _) => { if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) ZntchBrain.OpenLink(url); else ZntchBrain.Peek(url); };
         return h;
     }
@@ -470,12 +482,23 @@ public static class ChatRender
         row.Children.Add(body);
         var card = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 4, 0, 4), MaxWidth = 400, HorizontalAlignment = HorizontalAlignment.Left, Child = row, Visibility = Visibility.Collapsed };
         card.SetResourceReference(Border.BackgroundProperty, "ZCard");
-        _ = Fill();
+        if (ZntchBrain.KnownSite(url)) _ = Fill();
+        else
+        {
+            // nobody has been on this site yet: nothing is fetched until you ask (the address itself could carry data out)
+            site.Text = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
+            title.Text = Short(url);
+            desc.Text = "Pokaż podgląd";
+            desc.TextDecorations = TextDecorations.Underline;
+            desc.Cursor = Cursors.Hand;
+            desc.MouseLeftButtonUp += async (_, _) => { desc.TextDecorations = null; desc.Cursor = null; if (!await Fill()) desc.Visibility = Visibility.Collapsed; };
+            card.Visibility = Visibility.Visible;
+        }
         return card;
 
-        async Task Fill()
+        async Task<bool> Fill()
         {
-            if (await LinkPreview.Get(url) is not { } p) return; // nothing to show: no card at all
+            if (await LinkPreview.Get(url) is not { } p) return false; // nothing to show: no card at all
             site.Text = p.Site;
             title.Text = p.Title;
             desc.Text = p.Description;
@@ -499,6 +522,7 @@ public static class ChatRender
             }
             card.Visibility = Visibility.Visible;
             Motion.Enter(card);
+            return true;
         }
     }
 
@@ -526,11 +550,23 @@ public static class ChatRender
 
     public static Button Pill(string text, string tip, Action click)
     {
-        var b = new Button { Content = text, ToolTip = tip, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 4, 10, 4) };
+        var b = new Button { Content = text, ToolTip = tip, Margin = new Thickness(0, 0, 6, 0) };
         b.SetResourceReference(FrameworkElement.StyleProperty, "Pill");
         b.Click += (_, _) => click();
         System.Windows.Automation.AutomationProperties.SetName(b, tip);
         return b;
+    }
+}
+
+// Scrolls sideways only: the wheel goes on scrolling the chat, Shift+wheel scrolls this.
+sealed class SideScroll : ScrollViewer
+{
+    public SideScroll() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto; VerticalScrollBarVisibility = ScrollBarVisibility.Disabled; Focusable = false; }
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) || ScrollableWidth <= 0) return;
+        ScrollToHorizontalOffset(HorizontalOffset - e.Delta / 2.0);
+        e.Handled = true;
     }
 }
 

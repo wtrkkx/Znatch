@@ -8,7 +8,7 @@ public static class AgentScripts
     public const string SecretShown = """
 [...document.querySelectorAll('input,textarea')].some(e => {
   const ac = (e.getAttribute('autocomplete') || '').toLowerCase();
-  const secret = e.dataset.znSecret === '1' || ac.includes('password') || ac.startsWith('cc-') || ac === 'one-time-code';
+  const secret = e.dataset.znSecret === '1' || (/^(|text|tel|number)$/.test((e.getAttribute('type') || '').toLowerCase()) && /^(INPUT|TEXTAREA)$/.test(e.tagName) && /passw|pwd|hasl|hasł|cvv|cvc/i.test(e.name + ' ' + e.id)) || ac.includes('password') || ac.startsWith('cc-') || ac === 'one-time-code';
   return secret && e.type !== 'password' && !!e.value;
 })
 """;
@@ -25,7 +25,7 @@ public static class AgentScripts
     const tag = e.tagName.toLowerCase(), type = (e.getAttribute('type') || '').toLowerCase();
     const ac = (e.getAttribute('autocomplete') || '').toLowerCase();
     // once a password field, always one (a "show password" eye turns it into text)
-    if (type === 'password' || ac.includes('password') || ac.startsWith('cc-') || ac === 'one-time-code' || (getComputedStyle(e).webkitTextSecurity || 'none') !== 'none') e.dataset.znSecret = '1';
+    if (type === 'password' || (/^(|text|tel|number)$/.test((e.getAttribute('type') || '').toLowerCase()) && /^(INPUT|TEXTAREA)$/.test(e.tagName) && /passw|pwd|hasl|hasł|cvv|cvc/i.test(e.name + ' ' + e.id)) || ac.includes('password') || ac.startsWith('cc-') || ac === 'one-time-code' || (getComputedStyle(e).webkitTextSecurity || 'none') !== 'none') e.dataset.znSecret = '1';
     const secret = e.dataset.znSecret === '1';
     const clean = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, 80);
     let label;
@@ -53,7 +53,7 @@ public static class AgentScripts
   const b = e.getBoundingClientRect(), f = e.form || e.closest('form');
   const type = (e.getAttribute('type') || '').toLowerCase(), ac = (e.getAttribute('autocomplete') || '').toLowerCase();
   const submit = type === 'submit' || type === 'image' || (e.tagName === 'BUTTON' && !!f && (type === '' || type === 'submit'));
-  if (type === 'password' || ac.includes('password') || ac.startsWith('cc-') || ac === 'one-time-code' || (getComputedStyle(e).webkitTextSecurity || 'none') !== 'none') e.dataset.znSecret = '1';
+  if (type === 'password' || (/^(|text|tel|number)$/.test((e.getAttribute('type') || '').toLowerCase()) && /^(INPUT|TEXTAREA)$/.test(e.tagName) && /passw|pwd|hasl|hasł|cvv|cvc/i.test(e.name + ' ' + e.id)) || ac.includes('password') || ac.startsWith('cc-') || ac === 'one-time-code' || (getComputedStyle(e).webkitTextSecurity || 'none') !== 'none') e.dataset.znSecret = '1';
   const secret = e.dataset.znSecret === '1';
   const btn = e.tagName === 'INPUT' && /^(submit|image|button|reset)$/.test(type);
   const field = (e.tagName === 'INPUT' && !btn) || e.tagName === 'TEXTAREA';

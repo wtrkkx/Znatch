@@ -42,6 +42,9 @@ public partial class MainWindow
             var second = new Tab { Url = "https://example.com/", Title = "Example Domain" };
             _tabs.Add(second);
 
+            if (only == "fixes") { await FixesCheck(page, Check); Note("DONE"); return; }
+            if (only?.StartsWith("about-") == true) { await AboutLooks(only[6..], page, ScreenShot, Check); Note("DONE"); return; }
+            if (only == "fixes2") { await FixesCheck2(page, Check); Note("DONE"); return; }
             if (only?.StartsWith("parts") == true) { Activate(page); await LookPartsCheck(only, page, Check); Note("DONE"); return; }
 
             foreach (var id in Look.All.Select(x => x.Id).Where(x => only == null || only == x))
@@ -89,6 +92,7 @@ public partial class MainWindow
                 Check($"{id}: tabs on top: tabs, then {(L.Toolbar ? "the toolbar, then " : "")}the page", At(Strip).Bottom <= At(Host).Top + 1 && AddressBox.IsVisible
                       && (!L.Toolbar || At(TopAddress).Top >= At(Strip).Bottom - 1 && At(TopAddress).Bottom <= At(Host).Top + 1));
                 Check($"{id}: tabs on top: nothing under the window buttons", At(Buttons).Right <= At(Caption).Left + 1 && (L.Toolbar || At(AddressBox).Right <= At(Caption).Left + 1));
+                if (L.Cards) Check($"{id}: tabs on top: the panels' card starts under the window buttons", At(RailCard).Top >= At(Caption).Bottom && Math.Abs(At(RailCard).Top - At(Rail).Top) < 2);
                 WindowState = WindowState.Maximized; await Task.Delay(700);
                 Shot($"ui-look-{id}-top-max.png");
                 WindowState = WindowState.Normal; await Task.Delay(500);
