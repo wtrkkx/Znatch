@@ -12,6 +12,8 @@ public static class PageShield
     public static Func<string, bool, bool> AdsOn = (_, _) => Settings.Current.AdBlock;
     public static Func<string, bool, bool> TrackOn = (_, _) => Settings.Current.AntiTracking;
 
+    public static Func<string, bool, bool> CookiesOn = (_, _) => Settings.Current.HideCookies;
+
     public static string Bare(string host) => host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
     public static string HostOf(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? Bare(u.Host) : "";
 
@@ -58,6 +60,7 @@ public static class PageShield
     {
         string nav = "";
         string? cosmetic = null;
+        Cookies.Attach(core, priv);
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += (_, e) =>
         {

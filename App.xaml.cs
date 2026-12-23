@@ -93,6 +93,7 @@ public partial class App : Application
         SetCurrentProcessExplicitAppUserModelID(AppId); // before any window: the taskbar takes the icon from our shortcut
         Omnibox.SelfCheck();
         AdBlock.SelfCheck();
+        Cookies.SelfCheck();
         Oklch.SelfCheck();
         Favicons.SelfCheck();
         BrowserImport.SelfCheck();

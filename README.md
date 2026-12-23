@@ -20,11 +20,11 @@ Zainstalowany Znatch raz dziennie pyta GitHuba o numer najnowszej wersji i pokaz
 
 - **Karty** z boku albo u góry, grupy, przypięte karty z zapisanym adresem, podział widoku na kilka stron. Nieużywane karty zasypiają i oddają pamięć.
 - **Przestrzenie**: osobne zestawy kart z własną nazwą, motywem i profilem.
-- **Prywatność**: blokowanie reklam i śledzenia (EasyList, EasyPrivacy i własne reguły), usuwanie śledzących dodatków z linków, karty prywatne i karty przez Tor.
+- **Prywatność**: blokowanie reklam i śledzenia (EasyList, EasyPrivacy i własne reguły), odrzucanie albo ukrywanie okien o ciasteczkach (EasyList Cookie), usuwanie śledzących dodatków z linków, karty prywatne i karty przez Tor.
 - **Ochrona** przed fałszywymi captchami, które każą wkleić polecenie do systemu, oraz przed reklamami i podejrzanymi plikami na stronach z „zadaniami do odblokowania linku”.
 - **Panele boczne** z czatami, muzyką i dowolną własną stroną.
 - **Rozszerzenia Chrome** ze sklepu albo z pliku `.zip` / `.crx`.
-- **Trzy wyglądy okna**, wbudowane i własne motywy, własne skróty klawiszowe.
+- **Trzy wyglądy okna** (F8 albo przełącznik na ekranie startowym), wbudowane i własne motywy, własne skróty klawiszowe.
 - **ZntchAI**: asystent na własnym kluczu Claude API. Czyta strony i działa w osobnej karcie w tle, a płatności, wysyłanie formularzy i usuwanie domyślnie potwierdzasz sam. Wyłączony w ustawieniach w ogóle się nie ładuje.
 
 ## Twoje dane

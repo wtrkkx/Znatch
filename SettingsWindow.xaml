@@ -279,6 +279,12 @@
                                             <TextBlock x:Name="TrackInfo" Style="{StaticResource Muted}" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </CheckBox>
+                                    <CheckBox x:Name="CookieBox" Style="{StaticResource Switch}" Click="OnChanged" AutomationProperties.Name="Ukrywaj okna o ciasteczkach">
+                                        <StackPanel>
+                                            <TextBlock Text="Ukrywaj okna o ciasteczkach" />
+                                            <TextBlock x:Name="CookieInfo" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </CheckBox>
                                     <CheckBox x:Name="MaskBox" Style="{StaticResource Switch}" Click="OnChanged" AutomationProperties.Name="Omijaj „nieobsługiwana przeglądarka”">
                                         <StackPanel>
                                             <TextBlock Text="Omijaj „nieobsługiwana przeglądarka”" />

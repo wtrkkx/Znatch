@@ -55,6 +55,8 @@ public partial class MainWindow
         // customization, and empty sections never show a lonely heading
         StartLogo.Visibility = Vis(S.StartShowLogo);
         StartModes.Visibility = Vis(S.StartShowModes);
+        StartLook.Visibility = Vis(S.StartShowLook);
+        ShowStartLook();
         TopSitesBox.Visibility = Vis(S.StartShowTopSites && sites.Count > 0);
         BookmarksBox.Visibility = Vis(S.StartShowBookmarks && marks.Count > 0);
         PlaceStartColumns();

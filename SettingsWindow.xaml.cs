@@ -50,6 +50,8 @@ public partial class SettingsWindow : Window
         TrackingBox.IsChecked = s.AntiTracking;
         UpdateBox.IsChecked = s.UpdateCheck;
         MaskBox.IsChecked = s.AutoMask;
+        CookieBox.IsChecked = s.HideCookies;
+        CookieInfo.Text = $"Znatch sam klika „odrzuć”, a okna bez takiego przycisku ukrywa. Nigdy nie klika „akceptuj”. EasyList Cookie: {Cookies.Count:N0} reguł";
         TrackInfo.Text = $"EasyPrivacy: {AdBlock.TrackerCount:N0} domen śledzących · usuwa znaczniki z linków (utm, fbclid, gclid…) · wysyła „nie śledź” (GPC)";
         RefreshPanels();
         OptionList.ItemsSource = SharedUi.Options();
@@ -254,6 +256,7 @@ public partial class SettingsWindow : Window
         s.AntiTracking = TrackingBox.IsChecked == true;
         s.UpdateCheck = UpdateBox.IsChecked == true;
         s.AutoMask = MaskBox.IsChecked == true;
+        s.HideCookies = CookieBox.IsChecked == true;
         s.Save();
         _changed();
         if (s.Theme != before) RefreshLogos();

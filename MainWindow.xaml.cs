@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         // previews, pop-ups, panels and the AI card ask the browser's per-site switches, like the tabs do
         PageShield.AdsOn = (host, priv) => S.AdBlock && !(priv ? _privAdsOff : S.AdBlockOff).Contains(host);
         PageShield.TrackOn = (host, priv) => S.AntiTracking && !(priv ? _privTrackingOff : S.TrackingOff).Contains(host);
+        PageShield.CookiesOn = (host, priv) => S.HideCookies && !(priv ? _privCookiesOff : S.CookiesOff).Contains(host);
         BuildCards();
         PinnedList.ItemsSource = Live(pinned: true);
         TabsList.ItemsSource = Live(pinned: false);
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
         StartUpdateTimer();
         StartScheduleTimer(); // only with the assistant on and something scheduled
         if (S.AdBlock || S.AntiTracking) _ = AdBlock.LoadAsync(); // the lists (~10 MB) only when something uses them
+        if (S.HideCookies) _ = Cookies.LoadAsync();
         // first start: the welcome screen, once (finishing or skipping marks it done)
         if (!S.Onboarded)
             Dispatcher.InvokeAsync(() => new WelcomeWindow(this, OnSettingsChanged).ShowDialog(), DispatcherPriority.ApplicationIdle);
@@ -375,6 +377,7 @@ public partial class MainWindow : Window
         if (t.View != wv) return;
         core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Dispatcher.InvokeAsync(() => EngineDied(wv, t.Tor)); };
         core.ContentLoading += (_, e) => t.ErrorPage = e.IsErrorPage;
+        Cookies.Attach(core, t.Private);
         core.PermissionRequested += (_, e) => OnPermission(t, e);
         RegisterDark(t, core);
         UpdateCosmetic(t, core);
@@ -627,7 +630,7 @@ public partial class MainWindow : Window
         removal.Tick += (_, _) => { removal.Stop(); _tabs.Remove(t); t.Group = null; DropEmptyGroups(); };
         removal.Start();
         if (t.Pending is { } p) { p.Req.Handled = true; p.Deferral.Complete(); t.Pending = null; }
-        if (t.Private && !_tabs.Any(x => x.Private && !x.Closing)) { _privAdsOff.Clear(); _privTrackingOff.Clear(); } // as the shield card says
+        if (t.Private && !_tabs.Any(x => x.Private && !x.Closing)) { _privAdsOff.Clear(); _privTrackingOff.Clear(); _privCookiesOff.Clear(); } // as the shield card says
         if (t.Tor && !_tabs.Any(x => x != t && x.Tor && !x.Closing)) _torEnv = null; // the Tor engine goes with its last tab
 
         int pane = _panes.IndexOf(t);
@@ -806,7 +809,7 @@ public partial class MainWindow : Window
     // ---------- adblock & page features ----------
 
     // per site, ads and tracking switch separately; a private tab's switches last until it closes
-    readonly HashSet<string> _privAdsOff = [], _privTrackingOff = [];
+    readonly HashSet<string> _privAdsOff = [], _privTrackingOff = [], _privCookiesOff = [];
     bool BlocksAds(Tab t) => S.AdBlock && !(t.Private ? _privAdsOff : S.AdBlockOff).Contains(t.Host);
     bool Tracks(Tab t, string? url = null)
     {
@@ -1566,6 +1569,7 @@ public partial class MainWindow : Window
                 ShowToast("", S.AdBlockOff.Contains(t.Host) ? $"Reklamy na {t.Host} odblokowane" : $"Blokuję reklamy na {t.Host}");
             }, check: !S.AdBlockOff.Contains(t.Host));
             Item(site, "Blokuj śledzenie", () => { Flip(S.TrackingOff, t.Host); t.View?.CoreWebView2?.Reload(); }, check: !S.TrackingOff.Contains(t.Host));
+            Item(site, "Ukrywaj okna o ciasteczkach", () => { Flip(S.CookiesOff, t.Host); t.View?.CoreWebView2?.Reload(); }, check: !S.CookiesOff.Contains(t.Host));
             Item(site, "Nie usypiaj", () => Flip(S.AwakeHosts, t.Host), check: S.AwakeHosts.Contains(t.Host));
             if (S.Hidden.ContainsKey(t.Host)) Item(site, "Pokaż ukryte elementy", () => ShowHidden(t), Commands.KeyOf("hidden"));
             if (!t.Tor)
@@ -1630,6 +1634,7 @@ public partial class MainWindow : Window
     void OnSettingsChanged()
     {
         if ((S.AdBlock || S.AntiTracking) && !AdBlock.Loaded) _ = AdBlock.LoadAsync(); // blocking just switched on
+        if (S.HideCookies && !Cookies.Loaded) _ = Cookies.LoadAsync();
         UpdateTips();
         UpdateShield();
         UpdateAgentButton();

@@ -71,6 +71,9 @@ public sealed class Settings
     // anti-tracking: tracker lists, tracking tags stripped from links, "do not track / sell" signals
     public bool AntiTracking { get; set; } = true;
     public HashSet<string> TrackingOff { get; set; } = [];
+    // cookie windows are refused or hidden (Cookies.cs)
+    public bool HideCookies { get; set; } = true;
+    public HashSet<string> CookiesOff { get; set; } = [];
     // "your browser isn't supported" pages: Znatch introduces itself as Chrome there by itself
     public bool AutoMask { get; set; } = true;
     public Dictionary<string, string> SiteMasks { get; set; } = []; // site → chrome / opera / znatch (BrowserMask)
@@ -99,6 +102,7 @@ public sealed class Settings
     public bool ShowNewTabRow { get; set; } = true;
     public bool StartShowLogo { get; set; } = true;
     public bool StartShowModes { get; set; } = true;
+    public bool StartShowLook { get; set; } = true; // the A / C switch in the corner
     public bool StartShowTopSites { get; set; } = true;
     public bool StartShowBookmarks { get; set; } = true;
     public bool StartShowClock { get; set; } = true;

@@ -1006,12 +1006,16 @@
                                           AutomationProperties.Name="Blokuj reklamy na tej stronie" />
                                 <CheckBox x:Name="SiteTracking" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Blokuj śledzenie"
                                           AutomationProperties.Name="Blokuj śledzenie na tej stronie" />
+                                <CheckBox x:Name="SiteCookies" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Ukrywaj okna o ciasteczkach"
+                                          AutomationProperties.Name="Ukrywaj okna o ciasteczkach na tej stronie" />
                                 <Border Height="1" Background="{DynamicResource ZStroke}" Margin="0,10,0,8" />
                                 <TextBlock Text="Wszędzie" FontSize="11" FontWeight="{DynamicResource WName}" Foreground="{DynamicResource ZMuted}" Margin="0,0,0,2" />
                                 <CheckBox x:Name="AllAds" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Bloker reklam"
                                           AutomationProperties.Name="Bloker reklam wszędzie" />
                                 <CheckBox x:Name="AllTracking" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Ochrona przed śledzeniem"
                                           AutomationProperties.Name="Ochrona przed śledzeniem wszędzie" />
+                                <CheckBox x:Name="AllCookies" Style="{StaticResource Switch}" Click="OnShieldSwitch" Content="Bez okien o ciasteczkach"
+                                          AutomationProperties.Name="Ukrywaj okna o ciasteczkach wszędzie" />
                                 <DockPanel Margin="0,10,0,0">
                                     <Button DockPanel.Dock="Right" Content="Więcej" Style="{StaticResource Pill}" Click="OnShieldSettings"
                                             AutomationProperties.Name="Ustawienia prywatności" />
@@ -1165,6 +1169,7 @@
                 <!-- start screen: type right away; engines next to the box like Firefox's one-off searches -->
                 <Grid x:Name="StartPage" Grid.ColumnSpan="3" Grid.RowSpan="3" Margin="1" ClipToBounds="True" Visibility="Collapsed"
                       IsVisibleChanged="OnStartVisible">
+                    <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                     <!-- scrolls when the window is too low for everything on it; arranged per look in LayoutStart -->
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel x:Name="StartBody" VerticalAlignment="Center" MaxWidth="660" Margin="24,-40,24,0">
@@ -1315,6 +1320,21 @@
                         </StackPanel>
                     </StackPanel>
                     </ScrollViewer>
+                    <!-- which look the window has, and the key that switches it; below the scrolling part, so never over it -->
+                    <StackPanel x:Name="StartLook" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="16,8,16,14">
+                        <TextBlock Text="Wygląd" FontSize="12" Foreground="{DynamicResource ZMuted}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Border CornerRadius="{DynamicResource R11}" Padding="2" BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
+                            <ListBox x:Name="StartLooks" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Seg}" FontSize="12"
+                                     Background="Transparent" BorderThickness="0" SelectionChanged="OnStartLook" AutomationProperties.Name="Wygląd okna">
+                                <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                <ListBoxItem Content="A" Tag="a" ToolTip="Pasek z adresem nad stroną" AutomationProperties.Name="Wygląd A, pasek" />
+                                <ListBoxItem Content="C" Tag="c" ToolTip="Osobne karty, adres w pasku bocznym" AutomationProperties.Name="Wygląd C, karty" />
+                            </ListBox>
+                        </Border>
+                        <Border x:Name="StartLookCap" Style="{StaticResource KeyCap}" Margin="10,0,0,0" ToolTip="Tym klawiszem przełączysz wygląd">
+                            <TextBlock x:Name="StartLookKey" FontSize="11.5" Foreground="{DynamicResource ZMuted}" />
+                        </Border>
+                    </StackPanel>
                 </Grid>
                 <GridSplitter x:Name="SplitterH" Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                               ResizeDirection="Rows" Visibility="Collapsed" Cursor="SizeNS" Background="Transparent">

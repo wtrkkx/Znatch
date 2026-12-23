@@ -44,6 +44,9 @@ public partial class WelcomeWindow : Window
         Theme.ItemsSource = App.Themes.Where(t => ThemePicks.Contains(t.Key)).ToList();
         Theme.SelectedItem = App.Themes.FirstOrDefault(p => p.Key == s.Theme, App.Themes.First());
         Layout.SelectedIndex = s.LayoutIndex;
+        LookList.SelectedItem = LookList.Items.Cast<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == s.Look);
+        LookKey.Text = Commands.KeyOf("look");
+        LookKeyBox.Visibility = LookKey.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var engines = new ListCollectionView(Settings.Engines.ToList());
         engines.GroupDescriptions.Add(new PropertyGroupDescription(nameof(EngineDef.Group)));
         Engine.ItemsSource = engines;
@@ -124,7 +127,18 @@ public partial class WelcomeWindow : Window
 
     void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { Finish(); e.Handled = true; }
+        var m = Keyboard.Modifiers;
+        if (Press(e.Key == Key.System ? e.SystemKey : e.Key, m)) e.Handled = true;
+    }
+
+    internal bool Press(Key key, ModifierKeys m = ModifierKeys.None)
+    {
+        if (key == Key.Escape) { Finish(); return true; }
+        // the key this screen teaches works here too
+        if (Commands.Gesture(key, m.HasFlag(ModifierKeys.Control), m.HasFlag(ModifierKeys.Shift), m.HasFlag(ModifierKeys.Alt)) is not { } g
+            || Commands.Find(g)?.Id != "look") return false;
+        LookList.SelectedItem = LookList.Items.Cast<ListBoxItem>().First(i => (string)i.Tag == Look.Next.Id);
+        return true;
     }
 
     // finishing, skipping or closing it any other way (Alt+F4) all count: the welcome never comes back
@@ -172,6 +186,13 @@ public partial class WelcomeWindow : Window
         // near-black brand marks follow the text colour: redraw them for the new theme
         ((ListCollectionView)Engine.ItemsSource).Refresh();
         PanelGroups.ItemsSource = SharedUi.PanelGroups();
+    }
+
+    void OnLook(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || LookList.SelectedItem is not ListBoxItem { Tag: string id }) return;
+        Settings.Current.Look = id;
+        Apply();
     }
 
     void OnLayout(object sender, SelectionChangedEventArgs e)

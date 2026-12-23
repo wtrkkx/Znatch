@@ -51,8 +51,11 @@ public partial class MainWindow
         SiteAds.IsEnabled = S.AdBlock;
         SiteTracking.IsChecked = Tracks(t);
         SiteTracking.IsEnabled = S.AntiTracking;
+        SiteCookies.IsChecked = PageShield.CookiesOn(t.Host, t.Private);
+        SiteCookies.IsEnabled = S.HideCookies;
         AllAds.IsChecked = S.AdBlock;
         AllTracking.IsChecked = S.AntiTracking;
+        AllCookies.IsChecked = S.HideCookies;
         ShieldNote.Text = t.Private ? "Karta prywatna: zmiany dla tej strony znikną po jej zamknięciu." : "Zmiany dla tej strony są zapamiętane.";
         _filling = false;
     }
@@ -63,10 +66,13 @@ public partial class MainWindow
         if (_filling || _active is not { } t) return;
         if (sender == SiteAds) SetSite(t.Private ? _privAdsOff : S.AdBlockOff, t.Host, SiteAds.IsChecked == true);
         else if (sender == SiteTracking) SetSite(t.Private ? _privTrackingOff : S.TrackingOff, t.Host, SiteTracking.IsChecked == true);
+        else if (sender == SiteCookies) SetSite(t.Private ? _privCookiesOff : S.CookiesOff, t.Host, SiteCookies.IsChecked == true);
+        else if (sender == AllCookies) S.HideCookies = AllCookies.IsChecked == true;
         else if (sender == AllAds) S.AdBlock = AllAds.IsChecked == true;
         else if (sender == AllTracking) S.AntiTracking = AllTracking.IsChecked == true;
-        if (!t.Private || sender == AllAds || sender == AllTracking) S.Save();
+        if (!t.Private || sender == AllAds || sender == AllTracking || sender == AllCookies) S.Save();
         if ((S.AdBlock || S.AntiTracking) && !AdBlock.Loaded) _ = AdBlock.LoadAsync();
+        if (S.HideCookies && !Cookies.Loaded) _ = Cookies.LoadAsync();
         if (sender == AllTracking) foreach (var x in _tabs) if (x.View?.CoreWebView2 is { } c) ApplyProfile(x, c);
         t.View?.CoreWebView2?.Reload();
         FillShield(t);

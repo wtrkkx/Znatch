@@ -51,6 +51,7 @@ public partial class MainWindow
                 if (Updates.Found is { } r) Check($"the installer comes down whole and its SHA-256 matches ({r.File}, {r.Size})", await Updates.DownloadAsync(r, _ => { }) is { } file && new FileInfo(file).Length == r.Size);
                 Note("DONE"); return;
             }
+            if (only?.StartsWith("cookies") == true) { await CookieCheck(only.Length > 8 ? only[8..] : "", Check, Note); Note("DONE"); return; }
             if (only == "fixes2") { await FixesCheck2(page, Check); Note("DONE"); return; }
             if (only?.StartsWith("parts") == true) { Activate(page); await LookPartsCheck(only, page, Check); Note("DONE"); return; }
 
@@ -129,7 +130,23 @@ public partial class MainWindow
             NextLook(); await Task.Delay(300); Check("the shortcut goes from A to C", S.Look == "c" && Toast.IsOpen);
             NextLook(); Check("and back to A", S.Look == "a" && AddressBox.Parent == TopAddress);
             S.Look = "classic"; OnSettingsChanged(); Check("the classic look keeps its address in the sidebar", AddressBox.Parent == Strip && !TopAddress.IsVisible);
-            NextLook(); Check("from classic the shortcut goes to A", S.Look == "a");
+            OpenStart(); await Task.Delay(500);
+            Check("the start page: classic is neither A nor C, the key is shown", StartLook.IsVisible && StartLooks.SelectedItem == null && StartLookKey.Text == Commands.KeyOf("look") && StartLookKey.Text != "");
+            NextLook(); await Task.Delay(300); Check("from classic the shortcut goes to A", S.Look == "a");
+            Check("the start page's switch follows the shortcut", StartLooks.SelectedIndex == 0);
+            Shot("ui-start-look-a.png");
+            StartLooks.SelectedIndex = 1; await Task.Delay(500);
+            Check("and switches the look itself", S.Look == "c" && _look == "c" && StartLooks.SelectedIndex == 1);
+            Shot("ui-start-look-c.png");
+            S.StartShowLook = false; OnSettingsChanged(); Check("it can be switched off", !StartLook.IsVisible);
+            S.StartShowLook = true; S.Look = "a"; OnSettingsChanged();
+            var wel = new WelcomeWindow(this, OnSettingsChanged); wel.Show(); await Task.Delay(900);
+            Check("the welcome screen shows the look and its key", ((ListBoxItem)wel.LookList.SelectedItem).Tag is "a" && wel.LookKey.Text == Commands.KeyOf("look"));
+            wel.LookList.SelectedIndex = 1; await Task.Delay(600);
+            Check("picking C there switches the window behind it", S.Look == "c" && _look == "c");
+            ShotOf(wel, "ui-welcome-look.png"); await Task.Delay(300); ShotOf(wel, "ui-welcome-look.png");
+            wel.Press(System.Windows.Input.Key.F8); Check("the key works on the welcome screen too", S.Look == "a" && wel.LookList.SelectedIndex == 0);
+            wel.Close();
             S.Look = "a"; OnSettingsChanged();
             var set = new SettingsWindow(this, OnSettingsChanged); set.Show(); await Task.Delay(700);
             ShotOf(set, "ui-look-settings.png");

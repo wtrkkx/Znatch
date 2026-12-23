@@ -46,6 +46,33 @@
             </Setter>
         </Style>
 
+        <!-- a look: a small drawing of the window (Tag), its name and what's different about it -->
+        <Style x:Key="LookTile" TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ZText}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Ring" CornerRadius="{DynamicResource R15}" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,8,0">
+                            <Border CornerRadius="{DynamicResource RTile}" Margin="1" Padding="11" Background="{DynamicResource ZBg}"
+                                    BorderBrush="{DynamicResource ZStroke}" BorderThickness="1">
+                                <ContentPresenter />
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource ZStrokeStrong}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource ZAccent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- "Pomiń": quiet text button -->
         <Style x:Key="Quiet" TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource ZMuted}" />
@@ -106,7 +133,48 @@
                     <!-- 1: look -->
                     <ScrollViewer x:Name="P0" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="32,0,32,8">
-                            <TextBlock Text="Motyw" Style="{StaticResource Label}" Margin="0,6,0,8" />
+                            <DockPanel Margin="0,6,0,8">
+                                <StackPanel x:Name="LookKeyBox" DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <TextBlock Text="Przełączysz też klawiszem" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                    <Border Style="{StaticResource KeyCap}"><TextBlock x:Name="LookKey" FontSize="11.5" /></Border>
+                                </StackPanel>
+                                <TextBlock Text="Wygląd okna" Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ListBox x:Name="LookList" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource LookTile}"
+                                     Background="Transparent" BorderThickness="0" SelectionChanged="OnLook" Margin="0,0,-8,6">
+                                <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                <ListBoxItem Tag="a" AutomationProperties.Name="Wygląd A, pasek z adresem nad stroną">
+                                    <DockPanel>
+                                        <Canvas DockPanel.Dock="Left" Width="76" Height="50" Margin="0,0,13,0">
+                                            <Border Canvas.Left="0" Canvas.Top="11" Width="18" Height="4" CornerRadius="2" Background="{DynamicResource ZText}" Opacity="0.6" />
+                                            <Border Canvas.Left="0" Canvas.Top="19" Width="18" Height="4" CornerRadius="2" Background="{DynamicResource ZText}" Opacity="0.25" />
+                                            <Border Canvas.Left="0" Canvas.Top="27" Width="18" Height="4" CornerRadius="2" Background="{DynamicResource ZText}" Opacity="0.25" />
+                                            <Border Canvas.Left="23" Canvas.Top="0" Width="53" Height="7" CornerRadius="3" Background="{DynamicResource ZAccent}" />
+                                            <Border Canvas.Left="23" Canvas.Top="11" Width="53" Height="39" CornerRadius="4" Background="{DynamicResource ZText}" Opacity="0.16" />
+                                        </Canvas>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="A · Pasek" FontWeight="{DynamicResource WName}" />
+                                            <TextBlock Text="Adres nad stroną" Style="{StaticResource Muted}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </ListBoxItem>
+                                <ListBoxItem Tag="c" AutomationProperties.Name="Wygląd C, osobne karty, adres w pasku bocznym">
+                                    <DockPanel>
+                                        <Canvas DockPanel.Dock="Left" Width="76" Height="50" Margin="0,0,13,0">
+                                            <Border Canvas.Left="0" Canvas.Top="0" Width="25" Height="50" CornerRadius="5" Background="{DynamicResource ZText}" Opacity="0.16" />
+                                            <Border Canvas.Left="4" Canvas.Top="5" Width="17" Height="7" CornerRadius="3" Background="{DynamicResource ZAccent}" />
+                                            <Border Canvas.Left="4" Canvas.Top="18" Width="17" Height="4" CornerRadius="2" Background="{DynamicResource ZText}" Opacity="0.6" />
+                                            <Border Canvas.Left="4" Canvas.Top="26" Width="17" Height="4" CornerRadius="2" Background="{DynamicResource ZText}" Opacity="0.25" />
+                                            <Border Canvas.Left="29" Canvas.Top="0" Width="47" Height="50" CornerRadius="5" Background="{DynamicResource ZText}" Opacity="0.16" />
+                                        </Canvas>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="C · Karty" FontWeight="{DynamicResource WName}" />
+                                            <TextBlock Text="Adres w pasku bocznym" Style="{StaticResource Muted}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </ListBoxItem>
+                            </ListBox>
+                            <TextBlock Text="Motyw" Style="{StaticResource Label}" Margin="0,8,0,8" />
                             <ListBox x:Name="Theme" Template="{StaticResource PlainList}" ItemContainerStyle="{StaticResource ThemeTile}"
                                      Background="Transparent" BorderThickness="0" SelectionChanged="OnTheme">
                                 <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>

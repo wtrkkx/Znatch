@@ -21,6 +21,22 @@ public partial class MainWindow
         ShowToast("\uE771", $"Wygląd {L.Name}  ·  {(Commands.KeyOf("look") is { Length: > 0 } k ? k : "Ustawienia")}: następny");
     }
 
+    // the start page's switch; the classic look is neither A nor C
+    void ShowStartLook()
+    {
+        StartLooks.SelectedItem = StartLooks.Items.Cast<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == L.Id);
+        StartLookKey.Text = Commands.KeyOf("look");
+        StartLookCap.Visibility = Vis(StartLookKey.Text != "");
+    }
+
+    void OnStartLook(object sender, SelectionChangedEventArgs e)
+    {
+        if (StartLooks.SelectedItem is not ListBoxItem { Tag: string id } || id == L.Id) return;
+        S.Look = id;
+        S.Save();
+        OnSettingsChanged();
+    }
+
     // corners, gaps and the start page: once per switch (ApplyLayout does the rest on every layout change)
     void ApplyLook()
     {

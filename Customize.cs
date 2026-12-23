@@ -43,6 +43,7 @@ public static class Customize
         new("Ekran startowy", "Ostatnio odwiedzane", "Kilka stron, na których byłeś niedawno", s => s.StartShowRecent, (s, v) => s.StartShowRecent = v),
         new("Ekran startowy", "Logo", "Nad polem wyszukiwania", s => s.StartShowLogo, (s, v) => s.StartShowLogo = v),
         new("Ekran startowy", "Przyciski Prywatnie i Przez Tor", "Pod polem wyszukiwania", s => s.StartShowModes, (s, v) => s.StartShowModes = v),
+        new("Ekran startowy", "Przełącznik wyglądu A / C", "W prawym dolnym rogu, z klawiszem, który robi to samo", s => s.StartShowLook, (s, v) => s.StartShowLook = v),
         new("Ekran startowy", "Skróty", "Strony, które otwierasz najczęściej", s => s.StartShowTopSites, (s, v) => s.StartShowTopSites = v),
         new("Strony", "Odpowiedzi AI w nakładce", "Karta jak Siri w rogu okna; wyłączone = w panelu bocznym", s => s.AskOverlay, (s, v) => s.AskOverlay = v),
         new("Strony", "Przycisk „Zapytaj AI” nad zaznaczonym tekstem", "Pyta AI, którego używasz najczęściej (Ctrl+Shift+E)", s => s.AskBubble, (s, v) => s.AskBubble = v),
