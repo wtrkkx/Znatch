@@ -1,27 +1,38 @@
-; Znatch installer. Built by build-installer.ps1 (needs Inno Setup 6).
+; The part of the installer nobody sees: files, shortcuts, registry. Its window is installer\ui (Znatch's own), which
+; carries this inside and runs it silently. Built by build-installer.ps1 (needs Inno Setup 6).
 #define AppVersion GetEnv("ZNATCH_VERSION")
 #if AppVersion == ""
   #define AppVersion "0.1.0"
 #endif
 
+; a test install stands beside the real Znatch: its own name and folder, no browser registration
+#if GetEnv("ZNATCH_INSTALLER_TEST") == "1"
+  #define Test
+  #define Name "ZnatchTest"
+  #define Id "B4E5B0E2-6C1F-4E7A-9F3D-2A7C0E9D1FEE"
+#else
+  #define Name "Znatch"
+  #define Id "B4E5B0E2-6C1F-4E7A-9F3D-2A7C0E9D1F11"
+#endif
+
 [Setup]
-AppId={{B4E5B0E2-6C1F-4E7A-9F3D-2A7C0E9D1F11}
-AppName=Znatch
+AppId={{{#Id}}
+AppName={#Name}
 AppVersion={#AppVersion}
-AppVerName=Znatch {#AppVersion}
+AppVerName={#Name} {#AppVersion}
 AppPublisher=Znatch
 ; per-user install, no admin prompt: %LOCALAPPDATA%\Programs\Znatch
-DefaultDirName={autopf}\Znatch
+DefaultDirName={autopf}\{#Name}
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=yes
 ; always the per-user Programs\Znatch folder: the clean-up below must never run on a folder the user picked
 DisableDirPage=yes
-OutputDir=..\dist
-OutputBaseFilename=Znatch-Setup-{#AppVersion}
+OutputDir=..\bin\setup
+OutputBaseFilename=Znatch-core
 SetupIconFile=..\Assets\znatch.ico
 UninstallDisplayIcon={app}\Znatch.exe
-UninstallDisplayName=Znatch
+UninstallDisplayName={#Name}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -40,6 +51,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\bin\publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\bin\setup\Odinstaluj.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; the shortcut's icon under a new name each version: Windows caches icons by path, so a renamed file
 ; is always read fresh (the same path kept showing the old purple logo on the taskbar)
 Source: "..\Assets\znatch.ico"; DestDir: "{app}"; DestName: "znatch-{#AppVersion}.ico"
@@ -70,9 +82,10 @@ Type: filesandordirs; Name: "{app}\zh-Hant"
 [Icons]
 ; Start menu entry = Znatch shows up in Windows Search
 ; the app ID must match App.AppId: the taskbar groups the window under this shortcut and takes its icon
-Name: "{autoprograms}\Znatch"; Filename: "{app}\Znatch.exe"; IconFilename: "{app}\znatch-{#AppVersion}.ico"; AppUserModelID: "Znatch.Browser"; Comment: "Mała, szybka, cicha przeglądarka"
-Name: "{autodesktop}\Znatch"; Filename: "{app}\Znatch.exe"; IconFilename: "{app}\znatch-{#AppVersion}.ico"; AppUserModelID: "Znatch.Browser"; Tasks: desktopicon
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\Znatch.exe"; IconFilename: "{app}\znatch-{#AppVersion}.ico"; AppUserModelID: "{#Name}.Browser"; Comment: "Mała, szybka, cicha przeglądarka"
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\Znatch.exe"; IconFilename: "{app}\znatch-{#AppVersion}.ico"; AppUserModelID: "{#Name}.Browser"; Tasks: desktopicon
 
+#ifndef Test
 [Registry]
 ; Znatch as a browser Windows can make the default (Settings, Apps, Default apps, Znatch)
 Root: HKA; Subkey: "Software\Classes\ZnatchURL"; ValueType: string; ValueData: "Znatch URL"; Flags: uninsdeletekey
@@ -116,6 +129,7 @@ Root: HKA; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueName: "ZnatchHT
 Root: HKA; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueName: "ZnatchHTML"; ValueType: none; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\Znatch.exe"; ValueType: string; ValueData: "{app}\Znatch.exe"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\Znatch.exe"; ValueName: "Path"; ValueType: string; ValueData: "{app}"
+#endif
 
 [Run]
 ; Windows caches taskbar and Start icons: refresh them so an updated logo shows at once
@@ -150,6 +164,17 @@ begin
   end;
 end;
 
+// Znatch's own window (installer\ui) draws the progress: tell it how far the files are
+function RegisterWindowMessage(name: String): LongWord; external 'RegisterWindowMessageW@user32.dll stdcall';
+function PostMessageW(h: LongWord; msg: LongWord; w, l: Longint): Boolean; external 'PostMessageW@user32.dll stdcall';
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var h: LongWord;
+begin
+  h := StrToIntDef(ExpandConstant('{param:ZNATCHWND|0}'), 0);
+  if h <> 0 then PostMessageW(h, RegisterWindowMessage('ZnatchSetupProgress'), CurProgress, MaxProgress);
+end;
+
 // Windows 11 ships the WebView2 runtime; older Windows 10 may not.
 function WebView2Installed(): Boolean;
 var v: String;
@@ -165,6 +190,8 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var shell, lnk: Variant; path: String;
 begin
   if CurStep <> ssPostInstall then Exit;
+  // "Uninstall" in Windows' settings opens Znatch's own window (it runs unins000.exe itself)
+  RegWriteStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#Id}}_is1', 'UninstallString', ExpandConstant('"{app}\Odinstaluj.exe"'));
   path := ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Znatch.lnk');
   if not FileExists(path) then Exit;
   try
@@ -184,7 +211,7 @@ function InitializeSetup(): Boolean;
 var code: Integer;
 begin
   Result := True;
-  if not WebView2Installed() then
+  if not WizardSilent() and not WebView2Installed() then // Znatch's own window says it itself
     if MsgBox('Znatch potrzebuje Microsoft Edge WebView2 Runtime, którego nie ma na tym komputerze.' + #13#10 +
               'Otworzyć stronę pobierania Microsoftu?', mbConfirmation, MB_YESNO) = IDYES then
       ShellExec('open', 'https://developer.microsoft.com/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, code);

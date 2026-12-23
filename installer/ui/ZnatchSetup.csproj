@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Znatch's own installer window. .NET Framework 4.8 is part of Windows 10 and 11, so the window itself is a small file.
+       Built twice by build-installer.ps1: with -p:Payload=… it's the installer, without it the uninstaller. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ZnatchSetup</RootNamespace>
+    <AssemblyName Condition="'$(Payload)' != ''">ZnatchSetup</AssemblyName>
+    <AssemblyName Condition="'$(Payload)' == ''">Odinstaluj</AssemblyName>
+    <Product>Znatch</Product>
+    <AssemblyTitle Condition="'$(Payload)' != ''">Instalator Znatch</AssemblyTitle>
+    <AssemblyTitle Condition="'$(Payload)' == ''">Odinstaluj Znatch</AssemblyTitle>
+    <ApplicationIcon>..\..\Assets\znatch.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DefineConstants Condition="'$(TestInstall)' == '1'">$(DefineConstants);TESTINSTALL</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload" Condition="'$(Payload)' != ''" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

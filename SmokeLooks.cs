@@ -44,6 +44,13 @@ public partial class MainWindow
 
             if (only == "fixes") { await FixesCheck(page, Check); Note("DONE"); return; }
             if (only?.StartsWith("about-") == true) { await AboutLooks(only[6..], page, ScreenShot, Check); Note("DONE"); return; }
+            if (only == "update") // against the real GitHub page; build with -p:Version= of an older one
+            {
+                var said = await Updates.CheckAsync();
+                Check($"GitHub has a newer version ({said})", Updates.Found != null);
+                if (Updates.Found is { } r) Check($"the installer comes down whole and its SHA-256 matches ({r.File}, {r.Size})", await Updates.DownloadAsync(r, _ => { }) is { } file && new FileInfo(file).Length == r.Size);
+                Note("DONE"); return;
+            }
             if (only == "fixes2") { await FixesCheck2(page, Check); Note("DONE"); return; }
             if (only?.StartsWith("parts") == true) { Activate(page); await LookPartsCheck(only, page, Check); Note("DONE"); return; }
 

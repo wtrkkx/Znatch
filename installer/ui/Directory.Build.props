@@ -1,0 +1,4 @@
+<Project>
+  <!-- build leftovers go with the rest, not next to the source -->
+  <PropertyGroup><BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\obj\setup\</BaseIntermediateOutputPath></PropertyGroup>
+</Project>

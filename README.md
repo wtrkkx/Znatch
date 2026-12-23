@@ -8,6 +8,8 @@ Mała, szybka i cicha przeglądarka na Windows. Strony wyświetla silnik Chromiu
 
 Najnowszy instalator jest w [Releases](https://github.com/wtrkkx/Znatch/releases/latest): `Znatch-Setup-X.Y.Z.exe`. Nie wymaga uprawnień administratora.
 
+![Instalator Znatch: logo Z rysuje się w miarę instalowania](docs/instalator.png)
+
 Potrzebny jest Windows 10 lub 11 (64-bit) z Microsoft Edge WebView2 Runtime. Windows 11 ma go od razu, a na starszym Windows 10 instalator podpowie, skąd go wziąć.
 
 Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może pokazać ostrzeżenie. Sumę SHA-256 każdego pliku podaje GitHub na stronie wydania.
@@ -40,6 +42,8 @@ dotnet run
 ```powershell
 .\build-installer.ps1
 ```
+
+Okno instalatora to osobny mały program w `installer/ui`, a pliki i skróty układa pod spodem Inno Setup (`installer/Znatch.iss`). Z `ZNATCH_INSTALLER_TEST=1` powstaje instalator „ZnatchTest”, który nie rusza prawdziwego Znatch.
 
 Testy uruchamia wersja Debug: pełny `Znatch.exe --smoke`, szybkie `Znatch.exe --smoke-looks a` (także `classic`, `c`, `switch`, `fixes`, `fixes2`). Ustaw wcześniej `ZNATCH_DATA` na pusty folder, żeby test nie działał na Twoich danych.
 
