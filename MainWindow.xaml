@@ -896,18 +896,28 @@
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="{x:Type local:Suggestion}">
-                                    <StackPanel Background="Transparent" ClipToBounds="True">
-                                        <TextBlock Text="{Binding Title}" />
-                                        <TextBlock Text="{Binding Sub}" FontSize="11.5" Opacity="0.55" />
-                                        <!-- masked edge instead of "…" -->
-                                        <StackPanel.OpacityMask>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                <GradientStop Color="Black" Offset="0" />
-                                                <GradientStop Color="Black" Offset="0.9" />
-                                                <GradientStop Color="Transparent" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </StackPanel.OpacityMask>
-                                    </StackPanel>
+                                    <DockPanel Background="Transparent">
+                                        <Button x:Name="Forget" DockPanel.Dock="Right" Content="&#xE711;" FontSize="10" Width="28" Height="28" Padding="2" Margin="6,0,-4,0"
+                                                Style="{StaticResource Ghost}" Click="OnForgetClick" Opacity="0"
+                                                ToolTip="Usuń z historii (Shift+Delete)" AutomationProperties.Name="Usuń z historii" />
+                                        <StackPanel Background="Transparent" ClipToBounds="True">
+                                            <TextBlock Text="{Binding Title}" />
+                                            <TextBlock Text="{Binding Sub}" FontSize="11.5" Opacity="0.55" />
+                                            <!-- masked edge instead of "…" -->
+                                            <StackPanel.OpacityMask>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                    <GradientStop Color="Black" Offset="0" />
+                                                    <GradientStop Color="Black" Offset="0.9" />
+                                                    <GradientStop Color="Transparent" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </StackPanel.OpacityMask>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Forget" Property="Opacity" Value="1" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Forget" Property="Opacity" Value="1" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Past}" Value="False"><Setter TargetName="Forget" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>

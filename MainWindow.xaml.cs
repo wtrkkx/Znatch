@@ -397,7 +397,7 @@ public partial class MainWindow : Window
         core.DocumentTitleChanged += (_, _) =>
         {
             t.Title = core.DocumentTitle.Length > 0 ? core.DocumentTitle : t.Host;
-            if (!t.Private && !t.ErrorPage) History.Add(core.Source, t.Title, visit: false);
+            if (!t.Private && !t.ErrorPage) Remember(t, core.Source, visit: false, t.Rewake);
             if (t == _active) Title = $"{t.Title} — Znatch";
         };
         core.SourceChanged += (_, _) =>
@@ -494,7 +494,7 @@ public partial class MainWindow : Window
             t.Loading = false;
             bool rewake = t.Rewake;
             t.Rewake = false;
-            if (e.IsSuccess && !t.Private) History.Add(core.Source, t.Title, visit: !rewake); // one visit per real navigation
+            if (e.IsSuccess && !t.Private) Remember(t, core.Source, visit: !rewake, rewake); // one visit per real navigation
             if (e.IsSuccess) CheckPage(t, core);
             bool restore = t.RestoreScroll;
             t.RestoreScroll = false;
@@ -1724,10 +1724,10 @@ public partial class MainWindow : Window
         List<Suggestion> items = _mode switch
         {
             Mode.FindTab => [.. Ordered().Where(t => Hit(t, q)).Select(t => new Suggestion(t.Title, t.Url, t, null))],
-            Mode.History => [.. History.Recent(q).Take(7).Select(v => new Suggestion(v.Title, v.Url, null, v.Url))],
+            Mode.History => [.. History.Recent(q).Take(7).Select(v => new Suggestion(v.Title, v.Url, null, v.Url, Past: true))],
             _ when q.Length == 0 || q == _active?.Url => [],
             _ => [.. Ordered().Where(t => t != _active && Hit(t, q)).Take(3).Select(t => new Suggestion("Przejdź do karty: " + t.Title, t.Url, t, null)),
-                  .. History.Match(q).Select(v => new Suggestion(v.Title, v.Url, null, v.Url))],
+                  .. History.Match(q).Select(v => new Suggestion(v.Title, v.Url, null, v.Url, Past: true))],
         };
         if (_mode is Mode.Normal or Mode.NewTab or Mode.NewPrivate && Omnibox.Site(q) is { } site)
             items.Insert(0, new Suggestion($"Szukaj w {site.Name}: {site.Query}", site.Url, null, site.Url));
@@ -1778,6 +1778,7 @@ public partial class MainWindow : Window
 
     void OnSuggestClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is DependencyObject o && FindParent<Button>(o) != null) return; // the row's ✕ (OnForgetClick)
         Commit(((FrameworkElement)sender).DataContext as Suggestion);
         e.Handled = true;
     }
@@ -1812,6 +1813,8 @@ public partial class MainWindow : Window
             case Key.Up when Suggest.IsOpen:
                 SuggestList.SelectedIndex = Math.Max(SuggestList.SelectedIndex - 1, -1);
                 break;
+            case Key.Delete when Suggest.IsOpen && Keyboard.Modifiers == ModifierKeys.Shift && ForgetSelected():
+                break;
             default:
                 return;
         }
@@ -1834,6 +1837,7 @@ public partial class MainWindow : Window
         ["forward"] = Do(() => { if (Core?.CanGoForward == true) Core.GoForward(); }),
         ["history"] = Do(() => BeginInput(Mode.History)),
         ["tab-history"] = Do(ShowTabHistory),
+        ["clear-history"] = Do(ShowHistoryMenu),
         ["downloads"] = Do(() => ShowDownloads(_dlPop?.IsOpen != true)),
         ["paste-go"] = Do(PasteAndGo),
         ["copy-url"] = Do(() => { if (_active != null && TryClipboard(() => Clipboard.SetText(_active.Url))) ShowToast("\uE8C8", "Skopiowano adres"); }),

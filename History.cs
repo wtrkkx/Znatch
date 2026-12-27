@@ -1,4 +1,6 @@
-﻿namespace Znatch;
+﻿using System.IO;
+
+namespace Znatch;
 
 public record Visit(string Url, string Title, int Count, DateTime Last);
 
@@ -70,10 +72,29 @@ public static class History
         _dirty = false;
     }
 
-    public static void Clear()
+    public static bool Knows(string url) => _items.Any(v => v.Url == url);
+
+    // takes visits out for good: from the file at once, and from the copies made before updates
+    // (bringing one back would bring them back too); returns the addresses that went
+    public static HashSet<string> Remove(Func<Visit, bool> which)
     {
-        _items = [];
-        _dirty = true;
-        Flush();
+        var gone = _items.Where(which).Select(v => v.Url).ToHashSet();
+        if (gone.Count > 0)
+        {
+            _items.RemoveAll(v => gone.Contains(v.Url));
+            _dirty = true;
+            Flush();
+        }
+        foreach (var copy in Backup.List())
+        {
+            var file = Path.Combine(copy.Folder, "history.json");
+            try
+            {
+                var old = Store.Load<List<Visit>>(file, []);
+                if (old.RemoveAll(v => gone.Contains(v.Url) || which(v)) > 0) Store.Save(file, old);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // a copy that can't be read now
+        }
+        return gone;
     }
 }

@@ -127,6 +127,7 @@ public sealed class Tab : INotifyPropertyChanged
     public double ScrollY { get; set; }
     public bool RestoreScroll { get; set; }
     public bool Rewake { get; set; } // next load brings back a released page: not a new visit
+    public string? Forgotten { get; set; } // its address was deleted from history while open (see Remember)
     bool _suspended, _agent;
     public bool Suspended { get => _suspended; set { if (Set(ref _suspended, value)) On(nameof(Asleep)); } }
     // the built-in agent is working in this tab (shown on the tab; the agent's stop button ends it)
@@ -148,4 +149,4 @@ public sealed class Tab : INotifyPropertyChanged
 public record SavedTab(string Url, string Title, bool Pinned = false, string Space = "main", double ScrollY = 0, string? Group = null);
 // Split: old single split partner (0.5 and before); Panes: every page on screen, in order
 public record Session(List<SavedTab> Tabs, int Active, int Split = -1, List<int>? Panes = null, List<TabGroup>? Groups = null);
-public record Suggestion(string Title, string Sub, Tab? Tab, string? Url);
+public record Suggestion(string Title, string Sub, Tab? Tab, string? Url, bool Past = false);

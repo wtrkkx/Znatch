@@ -484,8 +484,7 @@ public partial class SettingsWindow : Window
 
     void OnClearHistory(object sender, RoutedEventArgs e)
     {
-        History.Clear();
-        Cleared.Text = "Historia wyczyszczona.";
+        if (Owner is MainWindow w) w.HistoryMenu((UIElement)sender, said => Cleared.Text = said).IsOpen = true;
     }
 
     // ---------- panels ----------

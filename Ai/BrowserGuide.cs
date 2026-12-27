@@ -33,7 +33,7 @@ public static class BrowserGuide
             - Na każdej stronie: gdy strona próbuje skopiować do schowka polecenie systemowe (fałszywe „potwierdź, że jesteś człowiekiem”
               z Win+R i Ctrl+V), Znatch je blokuje i pyta. Prośby o powiadomienia, o które nie kliknąłeś, są odrzucane.
             - Strona: tryb czytania, ciemny tryb dla jednej strony, ukrywanie elementów, wideo w okienku, zrzut ekranu strony, zapytaj AI o zaznaczenie.
-            - Zakładki, historia, pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku (Shift+klik), okienka logowania nad stroną.
+            - Zakładki, historia (Ctrl+H; ✕ przy wpisie go usuwa), pobrane (karta „Pobrane” w rogu strony: postęp, otwórz, pokaż w folderze, anuluj), podgląd linku (Shift+klik), okienka logowania nad stroną.
               Podgląd i okienko logowania zamienia w zwykłą kartę przycisk „Otwórz w karcie” albo Ctrl+Enter.
             - Wygląd okna: trzy do wyboru (klasyczny, A · Pasek, C · Karty) w Ustawienia → Wygląd albo skrótem (domyślnie F8: A ↔ C). Mały przełącznik A / C jest też w rogu ekranu startowego; da się go wyłączyć w Dostosuj.
             - Aktualizacje: Ustawienia → Wygląd → Aktualizacje (Sprawdź, Zainstaluj, strona Znatcha na GitHubie). Raz dziennie Znatch sam sprawdza, czy jest nowa wersja; kropka przy zębatce = jest. Instaluje się dopiero po kliknięciu.

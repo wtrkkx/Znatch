@@ -39,6 +39,7 @@ public static class Commands
         new("forward", "Nawigacja", "Dalej", "Ctrl+]"),
         new("history", "Nawigacja", "Szukaj w historii", "Ctrl+H"),
         new("tab-history", "Nawigacja", "Historia tej karty", "Ctrl+Shift+Y"),
+        new("clear-history", "Nawigacja", "Wyczyść historię", "Ctrl+Shift+Delete"),
         new("downloads", "Nawigacja", "Pobrane", "Ctrl+J", "Ctrl+Shift+J"),
         new("paste-go", "Nawigacja", "Wklej i otwórz", "Ctrl+Shift+V"),
         new("copy-url", "Nawigacja", "Kopiuj adres", "Ctrl+Shift+C"),
